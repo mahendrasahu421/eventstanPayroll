@@ -8,24 +8,92 @@ use App\Models\ActivityLog;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Response;
 use Illuminate\Support\Facades\Storage;
+use Yajra\DataTables\Facades\DataTables;
+use Barryvdh\DomPDF\Facade\Pdf;
 
 class AdvanceController extends Controller
 {
     public function index(Request $request)
     {
-        $advances = AdvancePayment::with('employee')
-            ->when($request->status, fn($q) => $q->where('status', $request->status))
-            ->when($request->employee, fn($q) => $q->where('employee_id', $request->employee))
+        $employees = Employee::where('status', 'active')->orderBy('first_name')->get();
+        
+        // Fetching initial data to prevent 500 error if view still expects $advances variable
+        $advances = AdvancePayment::where('reason', 'NOT LIKE', '%Visa Charges%')->orwhereNull('reason')
             ->orderBy('created_at', 'desc')
-            ->paginate(20)->withQueryString();
+            ->paginate(10);
 
-        $employees = Employee::active()->orderBy('first_name')->get();
-        return view('advances.index', compact('advances', 'employees'));
+        return view('advances.index', compact('employees', 'advances'));
+    }
+
+    /**
+     * Fetch data for AJAX DataTables
+     */
+    public function getData(Request $request)
+    {
+        $query = AdvancePayment::with(['employee'])
+            // Exclude Visa Charges as requested: "visa deduction ko advance mai na kro"
+            ->where('reason', 'NOT LIKE', '%Visa Charges%')->orWhereNull('reason')
+            ->orderBy('created_at', 'desc')
+            // Ensure receipt_path is available in the JSON response
+            ->select(['id','employee_id','amount','advance_date','reason','installment_amount','total_installments','paid_installments','recovered_amount','pending_amount','status','created_by','receipt_path','created_at']);
+
+        if ($request->filled('status')) {
+            $query->where('status', $request->status);
+        }
+
+        if ($request->filled('employee_id')) {
+            $query->where('employee_id', $request->employee_id);
+        }
+
+        return DataTables::of($query)
+            ->addColumn('employee_info', function ($advance) {
+                $emp = $advance->employee;
+                if (!$emp) return '<span class="text-muted">N/A</span>';
+                return '
+                    <div class="fw-bold">' . e($emp->full_name) . '</div>
+                    <small class="text-muted">' . e($emp->employee_code) . '</small>
+                ';
+            })
+            ->addColumn('amount_formatted', function ($advance) {
+                return '
+                    <div class="fw-bold text-primary">AED ' . number_format($advance->amount, 2) . '</div>
+                    <small class="text-muted">' . $advance->total_installments . ' Installments</small>
+                ';
+            })
+            ->addColumn('progress', function ($advance) {
+                $percent = ($advance->amount > 0) ? round(($advance->recovered_amount / $advance->amount) * 100) : 0;
+                $color = $percent >= 100 ? 'success' : ($percent > 0 ? 'primary' : 'secondary');
+                return '
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <small class="fw-bold">' . $percent . '%</small>
+                        <small class="text-muted">AED ' . number_format($advance->pending_amount, 2) . ' Left</small>
+                    </div>
+                    <div class="progress" style="height: 6px;">
+                        <div class="progress-bar bg-' . $color . '" role="progressbar" style="width: ' . $percent . '%"></div>
+                    </div>
+                ';
+            })
+            ->addColumn('status_badge', function ($advance) {
+                $class = match($advance->status) {
+                    'active' => 'bg-success',
+                    'fully_recovered' => 'bg-info',
+                    'cancelled' => 'bg-danger',
+                    default => 'bg-secondary'
+                };
+                return '<span class="badge ' . $class . '">' . ucfirst(str_replace('_', ' ', $advance->status)) . '</span>';
+            })
+            ->addColumn('actions', function ($advance) {
+                $viewBtn = '<a href="' . route('advances.show', $advance->id) . '" class="btn btn-sm btn-outline-primary" title="View"><i class="bi bi-eye"></i></a>';
+                $receiptBtn = $advance->receipt_path ? ' <a href="' . route('advances.receipt', $advance->id) . '" target="_blank" class="btn btn-sm btn-outline-info" title="Receipt"><i class="bi bi-file-earmark-pdf"></i></a>' : '';
+                return '<div class="btn-group">' . $viewBtn . $receiptBtn . '</div>';
+            })
+            ->rawColumns(['employee_info', 'amount_formatted', 'progress', 'status_badge', 'actions'])
+            ->make(true);
     }
 
     public function create()
     {
-        $employees = Employee::active()->orderBy('first_name')->get();
+        $employees = Employee::where('status', 'active')->orderBy('first_name')->get();
         return view('advances.create', compact('employees'));
     }
 
@@ -47,39 +115,48 @@ class AdvanceController extends Controller
         $advance = AdvancePayment::create($validated);
         $advance->load(['employee.department', 'createdBy']);
 
-        // Auto-generate receipt PDF after saving advance (no upload from user)
-        $receiptFileName = 'advance-receipt-' . $advance->id . '.pdf';
-        $receiptRelativePath = 'advance-receipts/' . $receiptFileName;
-        $receiptStoragePath = storage_path('app/public/' . $receiptRelativePath);
+        // Generate receipt PDF immediately (so receipt_path gets populated)
+        // resources/views/advances/receipt.blade.php is used as the PDF template.
+        $receiptRelativePath = null;
 
         try {
-            $advance->loadMissing('employee.department');
+            $receiptRelativePath = 'advance_receipts/advance_receipt_' . $advance->id . '.pdf';
 
-            $pdf = \PDF::loadView('advances.receipt', compact('advance'))
-                ->setPaper('a4', 'portrait');
+            $pdf = Pdf::loadView('advances.receipt', [
+                'advance' => $advance,
+            ]);
 
-
-            // Ensure directory exists
-            if (!is_dir(dirname($receiptStoragePath))) {
-                mkdir(dirname($receiptStoragePath), 0775, true);
+            // Ensure target directory exists before saving PDF.
+            $publicDisk = Storage::disk('public');
+            $targetDir = $publicDisk->path('advance_receipts');
+            if (!is_dir($targetDir)) {
+                mkdir($targetDir, 0775, true);
             }
 
-            $pdf->save($receiptStoragePath);
-            $validatedReceiptPath = $receiptRelativePath;
-        } catch (\Throwable $e) {
-            // If PDF generation fails for any reason, keep advance saved without blocking.
-            $validatedReceiptPath = null;
-        }
+            // Store under storage/app/public/... and save relative path into DB.
+            $absoluteStoragePath = $publicDisk->path($receiptRelativePath);
+            $pdf->save($absoluteStoragePath);
 
-        if ($validatedReceiptPath) {
-            $advance->update(['receipt_path' => $validatedReceiptPath]);
+
+            $advance->update([
+                'receipt_path' => $receiptRelativePath,
+            ]);
+
+            $advance->refresh();
+        } catch (\Throwable $e) {
+            // Keep advance creation successful even if receipt PDF generation fails.
+            // You can check storage/logs for the real cause.
+            ActivityLog::record('advance_receipt_generate_failed',
+                "Failed to generate receipt for advance #{$advance->id}. Error: {$e->getMessage()}",
+                $advance
+            );
         }
 
         ActivityLog::record('advance_created', "Advance of {$advance->amount} created for employee #{$advance->employee_id}", $advance);
 
         return redirect()->route('advances.show', $advance)->with(
             'success',
-            $validatedReceiptPath ? 'Advance saved. Receipt generated.' : 'Advance payment recorded.'
+            $receiptRelativePath ? 'Advance saved. Receipt generated.' : 'Advance payment recorded (receipt generation failed).'
         );
 
 

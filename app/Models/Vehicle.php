@@ -25,6 +25,11 @@ class Vehicle extends Model
         'is_active' => 'boolean',
     ];
 
+    public function documents()
+    {
+        return $this->hasMany(VehicleDocument::class);
+    }
+
     public function expiryStatus(?string $field): string
     {
         $date = $field ? $this->{$field} : null;
@@ -44,3 +49,4 @@ class Vehicle extends Model
         return 'valid';
     }
 }
+

@@ -3,14 +3,18 @@
 namespace App\Http\Controllers;
 
 use App\Models\Vehicle;
+use App\Models\VehicleDocument;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 
 class VehicleController extends Controller
 {
     public function index()
     {
+        $this->authorize('viewAny', Vehicle::class);
+
         $vehicles = Vehicle::query()
-            ->orderBy('created_at', 'desc')
+            ->withCount('documents')->orderBy('created_at', 'desc')
             ->paginate(20);
 
         $expiringVehicles = Vehicle::query()
@@ -28,38 +32,97 @@ class VehicleController extends Controller
 
     public function create()
     {
-        return view('vehicles.create', ['vehicle' => new Vehicle()]);
+        $this->authorize('create', Vehicle::class);
+
+        return view('vehicles.create', [
+            'vehicle' => new Vehicle(),
+            'documents' => collect(),
+        ]);
     }
 
     public function store(Request $request)
     {
-        Vehicle::create($this->validatedData($request));
+        $this->authorize('create', Vehicle::class);
 
+        $vehicle = Vehicle::create($this->validatedData($request));
+        
+        if ($request->hasFile('registration_file')) {
+            $this->saveDocument($request, $vehicle, 'registration');
+        }
+        if ($request->hasFile('insurance_file')) {
+            $this->saveDocument($request, $vehicle, 'insurance');
+        }
         return redirect()->route('vehicles.index')->with('success', 'Vehicle created successfully.');
     }
 
     public function edit(Vehicle $vehicle)
     {
-        return view('vehicles.create', compact('vehicle'));
+        $this->authorize('update', $vehicle);
+
+        $documents = VehicleDocument::query()
+            ->where('vehicle_id', $vehicle->id)
+            ->whereIn('document_type', ['registration', 'insurance'])
+            ->orderBy('created_at', 'desc')
+            ->get();
+
+        return view('vehicles.create', compact('vehicle', 'documents'));
     }
 
     public function show(Vehicle $vehicle)
     {
+        $this->authorize('view', $vehicle);
+
         return redirect()->route('vehicles.edit', $vehicle);
     }
 
     public function update(Request $request, Vehicle $vehicle)
     {
-        $vehicle->update($this->validatedData($request, $vehicle));
+        $this->authorize('update', $vehicle);
 
+        $vehicle->update($this->validatedData($request, $vehicle));
+        
+        if ($request->hasFile('registration_file')) {
+            $this->saveDocument($request, $vehicle, 'registration');
+        }
+        if ($request->hasFile('insurance_file')) {
+            $this->saveDocument($request, $vehicle, 'insurance');
+        }
+        
         return redirect()->route('vehicles.index')->with('success', 'Vehicle updated successfully.');
     }
 
     public function destroy(Vehicle $vehicle)
     {
+        $this->authorize('delete', $vehicle);
+
+        // TODO: Delete associated documents from storage
+        // Storage::deleteDirectory('public/vehicle-documents/' . $vehicle->id);
         $vehicle->delete();
 
         return redirect()->route('vehicles.index')->with('success', 'Vehicle deleted successfully.');
+    }
+
+    public function uploadDocument(Request $request, Vehicle $vehicle)
+    {
+        $documentType = $request->input('document_type');
+        $fileInputName = $documentType . '_file';
+        $expiryInputName = $documentType . '_expiry_date';
+        $notesInputName = $documentType . '_notes';
+
+        $request->validate([
+            'document_type' => 'required|in:' . VehicleDocument::TYPE_REGISTRATION . ',' . VehicleDocument::TYPE_INSURANCE,
+            $fileInputName => 'required|file|max:10240|mimes:pdf,jpg,jpeg,png,doc,docx,xls,xlsx,csv',
+            $expiryInputName => 'nullable|date',
+            $notesInputName => 'nullable|string|max:500',
+        ], [
+            $fileInputName.'.required' => 'The '.$documentType.' document is required.',
+        ]);
+
+        if ($request->hasFile($fileInputName)) {
+            $this->saveDocument($request, $vehicle, $documentType);
+        }
+
+        return redirect()->back()->with('success', 'Document uploaded successfully.');
     }
 
     private function validatedData(Request $request, ?Vehicle $vehicle = null): array
@@ -76,10 +139,44 @@ class VehicleController extends Controller
             'permit_expiry_date' => 'nullable|date',
             'notes' => 'nullable|string',
             'is_active' => 'nullable|boolean',
+            'registration_file' => 'nullable|file|max:10240|mimes:pdf,jpg,jpeg,png,doc,docx,xls,xlsx,csv',
+            'insurance_file' => 'nullable|file|max:10240|mimes:pdf,jpg,jpeg,png,doc,docx,xls,xlsx,csv',
         ]);
 
         $data['is_active'] = $request->has('is_active');
 
         return $data;
+    }
+
+    private function saveDocument(Request $request, Vehicle $vehicle, string $documentType): void
+    {
+        $fileInputName = $documentType . '_file';
+        $expiryInputName = 'registration_expiry_date'; // Use main expiry date field
+        if ($documentType === 'insurance') {
+            $expiryInputName = 'insurance_expiry_date';
+        }
+        $notesInputName = 'notes'; // Use the main notes field from the form
+
+        $file = $request->file($fileInputName);
+        $originalName = $file->getClientOriginalName();
+        $extension = $file->getClientOriginalExtension();
+
+        $safeName = pathinfo($originalName, PATHINFO_FILENAME);
+        $safeName = Str::slug($safeName);
+        $storedName = $safeName . '-' . $vehicle->id . '-' . time() . '.' . $extension;
+
+        $storedPath = $file->storeAs(
+            'public/vehicle-documents/' . $vehicle->id,
+            $storedName
+        );
+
+        VehicleDocument::create([
+            'vehicle_id' => $vehicle->id,
+            'document_type' => $documentType,
+            'file_path' => str_replace('public/', '', $storedPath),
+            'file_original_name' => $originalName,
+            'expiry_date' => $request->input($expiryInputName) ?? null,
+            'notes' => $request->input($notesInputName) ?? null,
+        ]);
     }
 }

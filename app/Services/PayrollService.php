@@ -6,34 +6,30 @@ use App\Models\Employee;
 use App\Models\PayrollRecord;
 use App\Models\AdvancePayment;
 use App\Models\AdvanceRecovery;
-use App\Models\CompanySetting;
+
 use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
 
 class PayrollService
 {
     /**
-     * Resolve company-level working days for payroll calculations.
+     * Resolve working days from the employee's assigned Company (Company Master).
+     *
+     * This is intentionally company-specific (not global settings), because
+     * bulk Excel import must calculate payroll using per-company working days.
      */
-    private function resolveWorkingDays(?string $month = null): int
+    private function resolveWorkingDaysFromCompany(?Employee $employee): int
     {
-        $settings = CompanySetting::query()->first();
-        $settingsDays = (int) ($settings?->working_days_per_month ?? 0);
+        $companyDays = (int) ($employee?->company?->working_days_per_month ?? 0);
 
-        if ($settingsDays > 0) {
-            return min(31, max(1, $settingsDays));
+        if ($companyDays > 0) {
+            return min(31, max(1, $companyDays));
         }
 
-        $payrollSettings = $settings?->payroll_settings ?? [];
-        if ($month && isset($payrollSettings['working_days_by_month'][$month])) {
-            $configured = (int) $payrollSettings['working_days_by_month'][$month];
-            if ($configured > 0) {
-                return min(31, max(1, $configured));
-            }
-        }
-
+        // Fallback (keeps legacy behavior when company is missing/invalid)
         return 30;
     }
+
 
     /**
      * Calculate payroll for a custom date range.
@@ -51,7 +47,7 @@ class PayrollService
         }
 
         $rangeDays = $startDate->diffInDays($endDate) + 1;
-        $workingDays = $this->resolveWorkingDays($startDate->format('Y-m'));
+        $workingDays = $this->resolveWorkingDaysFromCompany($employee);
         $presentDays = isset($inputs['present_days']) && $inputs['present_days'] !== null
             ? (float) $inputs['present_days']
             : (float) min($rangeDays, $workingDays);
@@ -95,8 +91,19 @@ class PayrollService
 
         $wpsFirstInput = $inputs['wps_first_transfer'] ?? null;
         $wpsBaseFirst = $salary->wps_first_transfer_amount ?: 0;
-        $wpsFirstTransfer = $wpsFirstInput !== null ? min((float) $wpsFirstInput, $netSalary) : min((float) $wpsBaseFirst, $netSalary);
+        // WPS First Salary is FIXED and must not be reduced by deductions.
+        // Rule: if present_days is 0 => WPS First Salary = 0.
+        if ((float) $presentDays <= 0) {
+            $wpsFirstTransfer = 0.0;
+        } else {
+            $wpsFirstTransfer = $wpsFirstInput !== null
+                ? (float) $wpsFirstInput
+                : (float) $wpsBaseFirst;
+        }
+
+        // Second transfer receives the remainder of net salary after subtracting first transfer.
         $wpsSecondTransfer = max(0, $netSalary - $wpsFirstTransfer);
+
 
         $incrementAmount = $housingAllowance + $transportAllowance + $medicalAllowance + $otherAllowance;
         $totalMonthly = $basicSalary + $incrementAmount;
@@ -155,7 +162,7 @@ class PayrollService
             throw new \Exception("No active salary structure for employee: {$employee->full_name}");
         }
 
-        $workingDays = $this->resolveWorkingDays($month);
+        $workingDays = $this->resolveWorkingDaysFromCompany($employee);
         $presentDays = isset($inputs['present_days']) && $inputs['present_days'] !== null
             ? (float) $inputs['present_days']
             : $workingDays;
@@ -164,7 +171,8 @@ class PayrollService
             : max(0, $workingDays - $presentDays);
         $overtimeHrs = $inputs['overtime_hours'] ?? 0;
 
-        $attendanceRatio = $workingDays > 0 ? ($presentDays / $workingDays) : 1;
+        // Use fixed 30 days for earnings calculation as requested
+        $attendanceRatio = $presentDays / 30;
 
         $basicSalary        = round($salary->basic_salary * $attendanceRatio, 2);
         $housingAllowance   = round($salary->housing_allowance * $attendanceRatio, 2);
@@ -172,6 +180,7 @@ class PayrollService
         $medicalAllowance   = round($salary->medical_allowance * $attendanceRatio, 2);
         $otherAllowance     = round($salary->other_allowance * $attendanceRatio, 2);
 
+        $workingAttendanceRatio = $workingDays > 0 ? ($presentDays / $workingDays) : 1;
         $company = $employee->company;
         $companyOvertimeRate = (float) ($company?->overtime_rate ?? 1.5);
 
@@ -193,19 +202,19 @@ class PayrollService
 
         $foodDeduction = $foodDeductionInput !== null
             ? (float) $foodDeductionInput
-            : round((float) $salary->food_deduction * $attendanceRatio, 2);
+            : round((float) $salary->food_deduction * $workingAttendanceRatio, 2);
 
         $visaDeduction = $visaDeductionInput !== null
             ? (float) $visaDeductionInput
-            : round((float) $salary->visa_deduction * $attendanceRatio, 2);
+            : round((float) $salary->visa_deduction * $workingAttendanceRatio, 2);
 
         $insuranceDeduction = $insuranceDeductionInput !== null
             ? (float) $insuranceDeductionInput
-            : round((float) $salary->insurance_deduction * $attendanceRatio, 2);
+            : round((float) $salary->insurance_deduction * $workingAttendanceRatio, 2);
 
         $otherDeductionValue = $otherDeductionInput !== null
             ? (float) $otherDeductionInput
-            : round((float) ($salary->other_deduction ?? 0) * $attendanceRatio, 2);
+            : round((float) ($salary->other_deduction ?? 0) * $workingAttendanceRatio, 2);
 
             $advanceDeductionInput = $inputs['advance_deduction'] ?? null;
 
@@ -228,11 +237,19 @@ class PayrollService
         $wpsFirstInput = $inputs['wps_first_transfer'] ?? null;
         $wpsBaseFirst = $salary->wps_first_transfer_amount ?: 0;
 
-        $wpsFirstTransfer = $wpsFirstInput !== null
-            ? min((float) $wpsFirstInput, $netSalary)
-            : min((float) $wpsBaseFirst, $netSalary);
+        // WPS First Salary is FIXED and must not be reduced by deductions.
+        // Rule: if present_days is 0 => WPS First Salary = 0.
+        if ((float) $presentDays <= 0) {
+            $wpsFirstTransfer = 0.0;
+        } else {
+            $wpsFirstTransfer = $wpsFirstInput !== null
+                ? (float) $wpsFirstInput
+                : (float) $wpsBaseFirst;
+        }
 
+        // Second transfer receives the remainder of net salary after subtracting first transfer.
         $wpsSecondTransfer = max(0, $netSalary - $wpsFirstTransfer);
+
 
         $incrementAmount = $housingAllowance + $transportAllowance + $medicalAllowance + $otherAllowance;
         $totalMonthly = $basicSalary + $incrementAmount;
@@ -247,7 +264,7 @@ class PayrollService
             'basic_salary'        => $basicSalary,
             'increment_amount'    => $incrementAmount,
             'total_monthly'       => $totalMonthly,
-            'daily_rate'          => $dailyRate,
+            'daily_rate'          => round(($salary->basic_salary + $incrementAmount) / 30, 2),
             'overtime_rate_per_hour' => (float) ($salary->overtime_rate_per_hour ?? 0),
 
             'housing_allowance'   => $housingAllowance,
@@ -293,6 +310,24 @@ class PayrollService
                 }
             }
 
+            // Hard clamp negatives to 0 to avoid negative payroll amounts.
+            foreach ([
+                'present_days',
+                'leave_days',
+                'overtime_hours',
+                'food_deduction',
+                'visa_deduction',
+                'insurance_deduction',
+                'advance_deduction',
+                'other_deduction',
+                'wps_first_transfer',
+            ] as $key) {
+                if (array_key_exists($key, $inputs) && is_numeric($inputs[$key]) && (float) $inputs[$key] < 0) {
+                    $inputs[$key] = 0.0;
+                }
+            }
+
+
 
             $salary = $employee->salaryStructure;
 
@@ -301,7 +336,7 @@ class PayrollService
             }
 
             // ── Attendance ────────────────────────────────────────────────────
-            $workingDays  = $this->resolveWorkingDays($month);
+$workingDays  = $this->resolveWorkingDaysFromCompany($employee);
             $presentDays  = isset($inputs['present_days']) && $inputs['present_days'] !== null
                 ? (float) $inputs['present_days']
                 : $workingDays;
@@ -311,6 +346,12 @@ class PayrollService
                 : max(0, $workingDays - $presentDays);
 
             $overtimeHrs  = $inputs['overtime_hours'] ?? 0;
+
+            // Clamp again after calculations/derivation
+            $presentDays = max(0.0, $presentDays);
+            $leaveDays = max(0.0, $leaveDays);
+            $overtimeHrs = max(0.0, (float) $overtimeHrs);
+
 
             // ── Per-day rate ──────────────────────────────────────────────────
             $dailyRate    = $salary->gross_salary / $workingDays;
@@ -370,11 +411,19 @@ class PayrollService
             $wpsFirstInput = $inputs['wps_first_transfer'] ?? null;
             $wpsBaseFirst  = $salary->wps_first_transfer_amount ?: 0;
 
-            $wpsFirstTransfer = $wpsFirstInput !== null
-                ? min((float) $wpsFirstInput, $netSalary)
-                : min((float) $wpsBaseFirst, $netSalary);
+            // WPS First Salary is FIXED and must not be reduced by deductions.
+            // Rule: if present_days is 0 => WPS First Salary = 0.
+            if ((float) $presentDays <= 0) {
+                $wpsFirstTransfer = 0.0;
+            } else {
+                $wpsFirstTransfer = $wpsFirstInput !== null
+                    ? (float) $wpsFirstInput
+                    : (float) $wpsBaseFirst;
+            }
 
+            // Second transfer receives the remainder of net salary after subtracting first transfer.
             $wpsSecondTransfer = max(0, $netSalary - $wpsFirstTransfer);
+
 
 
             // ── Save / update record ──────────────────────────────────────────
@@ -459,6 +508,11 @@ class PayrollService
         $total = 0;
 
         foreach ($employee->activeAdvances as $advance) {
+            // Visa-installment advances should NOT be deducted here (handled separately as Visa Deduction)
+            if (is_string($advance->reason) && str_contains($advance->reason, 'Visa Charges')) {
+                continue;
+            }
+
             $alreadyRecovered = AdvanceRecovery::where('advance_payment_id', $advance->id)
                 ->where('recovery_month', $month)->exists();
 

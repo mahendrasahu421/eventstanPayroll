@@ -37,6 +37,26 @@ class User extends Authenticatable
     public function canExportWPS(): bool         { return $this->isAdmin(); }
     public function canApprovePayroll(): bool    { return $this->isSuperAdmin(); }
 
+    public function roles()
+    {
+        return $this->belongsToMany(\App\Models\Role::class);
+    }
+
+    public function permissions()
+    {
+        return $this->belongsToMany(\App\Models\Permission::class)
+            ->using(\Illuminate\Database\Eloquent\Relations\Pivot::class);
+    }
+
+    public function hasPermission(string $permissionName): bool
+    {
+        if ($this->isSuperAdmin()) {
+            return true;
+        }
+
+        return $this->permissions()->where('name', $permissionName)->exists();
+    }
+
     public function getRoleLabelAttribute(): string
     {
         return match($this->role) {
@@ -48,3 +68,4 @@ class User extends Authenticatable
         };
     }
 }
+

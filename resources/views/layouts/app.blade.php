@@ -357,6 +357,9 @@
             <a href="{{ route('users.index') }}" class="nav-link">
                 <i class="bi bi-shield-person"></i> Users
             </a>
+            <a href="{{ route('permissions.roles.index') }}" class="nav-link @active('permissions/roles*|permissions/permissions*|permissions/users/*/roles*')">
+                <i class="bi bi-shield-check"></i> Permission Master
+            </a>
             {{-- <a href="{{ route('settings') }}" class="nav-link">
                 <i class="bi bi-gear"></i> Settings
             </a>

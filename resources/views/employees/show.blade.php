@@ -298,7 +298,7 @@
                                         @if(($salary->overtime_rate_per_hour ?? 0) > 0)
                                         <div class="col-md-6">
                                             <i class="bi bi-clock-history me-2 text-primary"></i>
-                                            <strong>Overtime Rate:</strong> {{ number_format($salary->overtime_rate_per_hour) }} AED/hour
+<strong>Overtime Rate:</strong> {{ $salary->overtime_rate_per_hour }} AED/hour
                                         </div>
                                         @endif
                                         @if(($salary->wps_first_transfer_amount ?? 0) > 0)

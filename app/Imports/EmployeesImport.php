@@ -155,7 +155,8 @@ class EmployeesImport implements ToModel, WithHeadingRow, SkipsOnFailure
         $employee->salaryStructures()->create([
             'basic_salary'              => $this->money($row['basic_salary'] ?? 0),
             'increment_value'           => $this->money($row['increment_value'] ?? 0),
-            'overtime_rate_per_hour'    => $this->money($row['overtime_rate_per_hour'] ?? $row['overtime_rate'] ?? 0),
+'overtime_rate_per_hour'    => (float) str_replace(',', '', (string) ($row['overtime_rate_per_hour'] ?? $row['overtime_rate'] ?? 0)),
+
             'wps_first_transfer_amount' => $this->money($row['wps_first_transfer_amount'] ?? $row['wps_first_transfer_column'] ?? 0),
             'food_deduction'            => $this->money($row['food_deduction'] ?? 0),
             'visa_deduction'            => $this->money($row['visa_deduction'] ?? 0),
@@ -180,14 +181,36 @@ class EmployeesImport implements ToModel, WithHeadingRow, SkipsOnFailure
             ]);
         }
 
-        // Emirates ID (mapped from VISA From / VISA Expiry as per requirement)
-        $emiratesIdNumber = $this->getRowValue($row, ['visa_from', 'VISA From', 'emirates_id_number', 'Emirates ID Number']);
-        $emiratesIdIssueDate = $this->parseDate($this->getRowValue($row, ['visa_from_issue_date', 'VISA From issue date']));
-        if (empty($emiratesIdIssueDate)) {
-            $emiratesIdIssueDate = $this->parseDate($this->getRowValue($row, ['visa_from', 'VISA From']));
-        }
+        // Emirates ID
+        // Excel header: "Emirates ID" => document_number
+        $emiratesIdNumber = $this->getRowValue($row, ['emirates_id_number', 'Emirates ID Number', 'Emirates ID']);
 
-        $emiratesIdExpiry = $this->parseDate($this->getRowValue($row, ['visa_expiry', 'VISA Expiry', 'emirates_id_expiry_date', 'Emirates ID expiry date']));
+        // Issue date for emirates_id: use "visa_from" variants (or explicitly provided issue date columns)
+        $emiratesIdIssueDate = $this->parseDate(
+            $this->getRowValue($row, [
+                // best-effort: if your template has "VISA From" for issue date
+                'visa_from_issue_date',
+                'VISA From issue date',
+                'visa_from',
+                'VISA From',
+
+                // alternatively, support explicit emirates issue columns
+                'emirates_id_issue_date',
+                'Emirates ID issue date',
+            ])
+        );
+
+        // Expiry date: support both correct + typo header variants
+        $emiratesIdExpiry = $this->parseDate(
+            $this->getRowValue($row, [
+                'emirates_id_expiry_date',
+                'Emirates ID expiry date',
+                'Emirated ID expiry date', // typo support
+                'visa_expiry',
+                'VISA Expiry',
+            ])
+        );
+
 
         if (!empty($emiratesIdNumber) || !empty($emiratesIdExpiry) || !empty($emiratesIdIssueDate)) {
             $employee->documents()->create([

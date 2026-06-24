@@ -12,17 +12,18 @@ class DashboardController extends Controller
 {
     public function index()
     {
+        //  Artisan::call('queue:work');
         $currentMonth = now()->format('Y-m');
 
         // KPIs
         $stats = [
-            'total_employees'    => Employee::active()->count(),
-            'total_departments'  => \App\Models\Department::where('is_active', true)->count(),
-            'payroll_processed'  => PayrollRecord::forMonth($currentMonth)->count(),
-            'payroll_pending'    => Employee::active()->count() - PayrollRecord::forMonth($currentMonth)->whereIn('status', ['processed', 'approved', 'paid'])->count(),
-            'monthly_gross'      => PayrollRecord::forMonth($currentMonth)->sum('gross_salary'),
-            'monthly_net'        => PayrollRecord::forMonth($currentMonth)->sum('net_salary'),
-            'active_advances'    => AdvancePayment::where('status', 'active')->sum('pending_amount'),
+            'total_employees' => Employee::active()->count(),
+            'total_departments' => \App\Models\Department::where('is_active', true)->count(),
+            'payroll_processed' => PayrollRecord::forMonth($currentMonth)->count(),
+            'payroll_pending' => Employee::active()->count() - PayrollRecord::forMonth($currentMonth)->whereIn('status', ['processed', 'approved', 'paid'])->count(),
+            'monthly_gross' => PayrollRecord::forMonth($currentMonth)->sum('gross_salary'),
+            'monthly_net' => PayrollRecord::forMonth($currentMonth)->sum('net_salary'),
+            'active_advances' => AdvancePayment::where('status', 'active')->where('reason', '!=', 'Visa Charges (Installments)')->sum('pending_amount'),
         ];
 
         // Document expiry alerts (next 30 days)

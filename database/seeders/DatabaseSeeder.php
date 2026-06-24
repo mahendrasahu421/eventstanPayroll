@@ -10,9 +10,7 @@ use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
 
 use Database\Seeders\CountriesSeeder;
-// use Database\Seeders\CompanySettingsSeeder;
-// use Database\Seeders\CompanySeeder;
-
+use Database\Seeders\CompanySettingsSeeder;
 
 
 
@@ -23,8 +21,7 @@ class DatabaseSeeder extends Seeder
         // Seed master data (lookup tables)
         $this->call(CountriesSeeder::class);
 
-        // ── Companies (Master Data) ─────────────────────────────────────────
-        $this->call(CompanySeeder::class);
+
 
         // ── Company Settings (Master Data) ─────────────────────────────────────────
         $this->call(CompanySettingsSeeder::class);
@@ -67,6 +64,8 @@ class DatabaseSeeder extends Seeder
         // Add 1 more admin + 1 more super_admin.
         $this->call(AdditionalAdminUsersSeeder::class);
 
+        // ── Permission Master (Roles/Permissions + assignment) ─────────────────
+        $this->call(PermissionMasterSeeder::class);
 
         // ── Departments & Designations ────────────────────────────────────────
 

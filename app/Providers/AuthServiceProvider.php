@@ -9,6 +9,31 @@ class AuthServiceProvider extends ServiceProvider
 {
     public function boot(): void
     {
+        // Dynamic permission checks: can:{permission_name}
+        // Example: can:vehicles.create
+        Gate::before(function ($user, string $ability) {
+            if (! $user) {
+                return false;
+            }
+
+            // keep role column-based super_admin behavior
+            if (method_exists($user, 'isSuperAdmin') && $user->isSuperAdmin()) {
+                return true;
+            }
+
+            if (str_starts_with($ability, 'can:')) {
+                $permissionName = substr($ability, 4);
+            } else {
+                $permissionName = $ability;
+            }
+
+            if (method_exists($user, 'hasPermission') && $user->hasPermission($permissionName)) {
+                return true;
+            }
+
+            return null; // continue to other gates/policies
+        });
+
         Gate::define('admin', function ($user) {
             // Admin access for super_admin and admin only.
             // IMPORTANT: some requests may pass a null user; treat as unauthorized.

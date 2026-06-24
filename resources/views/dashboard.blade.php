@@ -216,8 +216,8 @@
                                 </div>
                                 <div class="card-body p-0">
                                     <div class="list-group list-group-flush">
-                                        @foreach ($expiringDocs->take(3) as $doc)
-                                            <a href="{{ route('employees.show', $doc->employee_id) }}"
+@foreach ($expiringDocs->take(3) as $doc)
+                                            <a href="{{ route('employee-documents', ['expiring' => 'yes', 'employee_id' => $doc->employee_id]) }}"
                                                 class="list-group-item list-group-item-action">
                                                 <div class="d-flex justify-content-between align-items-center">
                                                     <div>
@@ -237,7 +237,7 @@
                                         @endforeach
                                         @if ($expiringDocs->count() > 3)
                                             <div class="text-center p-3">
-                                                <a href="{{ route('employee-documents') }}"
+<a href="{{ route('employee-documents', ['expiring' => 'yes']) }}"
                                                     class="btn btn-sm btn-outline-primary">
                                                     View all {{ $expiringDocs->count() }} expiring documents
                                                 </a>

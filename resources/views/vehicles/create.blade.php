@@ -14,7 +14,7 @@
 
 <div class="card">
     <div class="card-body">
-        <form method="POST" action="{{ $vehicle->exists ? route('vehicles.update', $vehicle) : route('vehicles.store') }}">
+        <form method="POST" action="{{ $vehicle->exists ? route('vehicles.update', $vehicle) : route('vehicles.store') }}" enctype="multipart/form-data">
             @csrf
             @if($vehicle->exists)
                 @method('PUT')
@@ -53,6 +53,21 @@
                     <label class="form-label fw-semibold">Permit Expiry</label>
                     <input type="date" name="permit_expiry_date" class="form-control" value="{{ old('permit_expiry_date', $vehicle->permit_expiry_date?->format('Y-m-d')) }}">
                 </div>
+
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold">Upload Registration Document</label>
+                    <input type="file" name="registration_file" class="form-control @error('registration_file') is-invalid @enderror">
+                    @error('registration_file') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                    <small class="form-text text-muted">Allowed types: pdf, jpg, png, doc, xls. Max size: 10MB.</small>
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold">Upload Insurance Document</label>
+                    <input type="file" name="insurance_file" class="form-control @error('insurance_file') is-invalid @enderror">
+                    @error('insurance_file') <div class="invalid-feedback">{{ $message }}</div> @enderror
+                    <small class="form-text text-muted">Allowed types: pdf, jpg, png, doc, xls. Max size: 10MB.</small>
+                </div>
+
                 <div class="col-12">
                     <label class="form-label fw-semibold">Notes</label>
                     <textarea name="notes" rows="3" class="form-control">{{ old('notes', $vehicle->notes) }}</textarea>
@@ -66,9 +81,91 @@
             </div>
 
             <div class="mt-4 d-flex gap-2">
-                <button class="btn btn-primary"><i class="bi bi-save"></i> Save Vehicle</button>
-                <a href="{{ route('vehicles.index') }}" class="btn btn-outline-secondary">Cancel</a>
+                @canany(['create', 'update'], $vehicle)
+                    <button class="btn btn-primary"><i class="bi bi-save"></i> Save Vehicle</button>
+                    <a href="{{ route('vehicles.index') }}" class="btn btn-outline-secondary">Cancel</a>
+                @endcanany
             </div>
+
+            @if($vehicle->exists)
+                <hr class="my-4">
+
+                <div class="row g-4">
+                    <!-- Registration Documents -->
+                    <div class="col-lg-6">
+                        <div class="d-flex align-items-center justify-content-between mb-2">
+                            <h5 class="mb-0"><i class="bi bi-file-earmark-text me-2"></i>Registration</h5>
+                        </div>
+
+                        <div class="table-responsive">
+                            <table class="table table-sm align-middle">
+                                <thead>
+                                    <tr>
+                                        <th>File</th>
+                                        <th>Expiry</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @php($registrationDocs = $documents->where('document_type', 'registration')->values())
+
+                                    @forelse($registrationDocs as $doc)
+                                        <tr>
+                                            <td>
+                                                <div class="fw-semibold">{{ $doc->file_original_name ?? basename($doc->file_path) }}</div>
+                                                <a class="btn btn-outline-secondary btn-sm" target="_blank" href="{{ asset('storage/' . $doc->file_path) }}">
+                                                    View/Download
+                                                </a>
+                                            </td>
+                                            <td>{{ $doc->expiry_date?->format('d/m/Y') ?? '-' }}</td>
+                                        </tr>
+                                    @empty
+                                        <tr>
+                                            <td colspan="2" class="text-center text-muted py-4">No registration documents uploaded.</td>
+                                        </tr>
+                                    @endforelse
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Insurance Documents -->
+                    <div class="col-lg-6">
+                        <div class="d-flex align-items-center justify-content-between mb-2">
+                            <h5 class="mb-0"><i class="bi bi-file-earmark-medical me-2"></i>Insurance</h5>
+                        </div>
+
+                        <div class="table-responsive">
+                            <table class="table table-sm align-middle">
+                                <thead>
+                                    <tr>
+                                        <th>File</th>
+                                        <th>Expiry</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @php($insuranceDocs = $documents->where('document_type', 'insurance')->values())
+
+                                    @forelse($insuranceDocs as $doc)
+                                        <tr>
+                                            <td>
+                                                <div class="fw-semibold">{{ $doc->file_original_name ?? basename($doc->file_path) }}</div>
+                                                <a class="btn btn-outline-secondary btn-sm" target="_blank" href="{{ asset('storage/' . $doc->file_path) }}">
+                                                    View/Download
+                                                </a>
+                                            </td>
+                                            <td>{{ $doc->expiry_date?->format('d/m/Y') ?? '-' }}</td>
+                                        </tr>
+                                    @empty
+                                        <tr>
+                                            <td colspan="2" class="text-center text-muted py-4">No insurance documents uploaded.</td>
+                                        </tr>
+                                    @endforelse
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            @endif
         </form>
     </div>
 </div>

@@ -26,61 +26,7 @@
         </div>
     </div>
 
-    {{-- Stats Cards --}}
-    <div class="row g-4 mb-4">
-        <div class="col-md-3">
-            <div class="card border-0 shadow-sm bg-gradient-primary text-white" style="background: linear-gradient(135deg, #2B5797 0%, #1E3A6F 100%);">
-                <div class="card-body">
-                    <div class="d-flex justify-content-between align-items-center">
-                        <div>
-                            <small class="opacity-75">Total Records</small>
-                            <h2 class="mb-0 fw-bold">{{ $records->total() }}</h2>
-                        </div>
-                        <i class="bi bi-database fs-1 opacity-50"></i>
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-3">
-            <div class="card border-0 shadow-sm bg-gradient-success text-white" style="background: linear-gradient(135deg, #059669 0%, #047857 100%);">
-                <div class="card-body">
-                    <div class="d-flex justify-content-between align-items-center">
-                        <div>
-                            <small class="opacity-75">Total Paid</small>
-                            <h2 class="mb-0 fw-bold">{{ $records->where('status', 'paid')->count() }}</h2>
-                        </div>
-                        <i class="bi bi-check-circle fs-1 opacity-50"></i>
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-3">
-            <div class="card border-0 shadow-sm bg-gradient-warning text-white" style="background: linear-gradient(135deg, #D97706 0%, #B45309 100%);">
-                <div class="card-body">
-                    <div class="d-flex justify-content-between align-items-center">
-                        <div>
-                            <small class="opacity-75">Total Amount</small>
-                            <h2 class="mb-0 fw-bold">{{ number_format($records->sum('net_salary'), 0) }}</h2>
-                        </div>
-                        <i class="bi bi-currency-dollar fs-1 opacity-50"></i>
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-3">
-            <div class="card border-0 shadow-sm bg-gradient-info text-white" style="background: linear-gradient(135deg, #0891B2 0%, #0E7490 100%);">
-                <div class="card-body">
-                    <div class="d-flex justify-content-between align-items-center">
-                        <div>
-                            <small class="opacity-75">Avg Net Salary</small>
-                            <h2 class="mb-0 fw-bold">  {{ number_format($records->avg('net_salary') ?? 0, 0) }}</h2>
-                        </div>
-                        <i class="bi bi-graph-up fs-1 opacity-50"></i>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
+    
 
     {{-- Filter Card --}}
     <div class="card border-0 shadow-sm mb-4">
@@ -89,40 +35,55 @@
         </div>
         <div class="card-body">
             <form method="GET" class="row g-3">
-                <div class="col-md-3">
+                <div class="col-md-2">
                     <label class="form-label fw-semibold">Month</label>
                     <div class="input-group">
                         <span class="input-group-text bg-light"><i class="bi bi-calendar-month"></i></span>
-                        <input type="month" name="month" class="form-control" value="{{ request('month') }}">
+                        <input type="month" name="month" class="form-control" value="{{ $month }}">
                     </div>
                 </div>
+
                 <div class="col-md-3">
-                    <label class="form-label fw-semibold">Employee</label>
+                    <label class="form-label fw-semibold">Company</label>
                     <div class="input-group">
-                        <span class="input-group-text bg-light"><i class="bi bi-person"></i></span>
-                        <select name="employee" class="form-select">
-                            <option value="">All Employees</option>
-                            @foreach($employees as $emp)
-                                <option value="{{ $emp->id }}" {{ request('employee') == $emp->id ? 'selected' : '' }}>
-                                    {{ $emp->full_name }} ({{ $emp->employee_code }})
+                        <span class="input-group-text bg-light"><i class="bi bi-building"></i></span>
+                        <select name="company_id" class="form-select">
+                            <option value="">All Companies</option>
+                            @foreach($companies as $company)
+                                <option value="{{ $company->id }}" {{ request('company_id') == $company->id ? 'selected' : '' }}>
+                                    {{ $company->company_name }}
                                 </option>
                             @endforeach
                         </select>
                     </div>
                 </div>
-                <div class="col-md-3">
+
+                <div class="col-md-2">
                     <label class="form-label fw-semibold">Status</label>
                     <div class="input-group">
                         <span class="input-group-text bg-light"><i class="bi bi-tag"></i></span>
                         <select name="status" class="form-select">
                             <option value="">All Status</option>
-                            <option value="draft" {{ request('status') == 'draft' ? 'selected' : '' }}>Draft</option>
-                            <option value="processed" {{ request('status') == 'processed' ? 'selected' : '' }}>Processed</option>
-                            <option value="approved" {{ request('status') == 'approved' ? 'selected' : '' }}>Approved</option>
+                            <option value="pending" {{ request('status') == 'pending' ? 'selected' : '' }}>On Vacation</option>
+                          
                             <option value="paid" {{ request('status') == 'paid' ? 'selected' : '' }}>Paid</option>
                         </select>
                     </div>
                 </div>
+
+                <div class="col-md-2">
+                    <label class="form-label fw-semibold">Per Page</label>
+                    <div class="input-group">
+                        <span class="input-group-text bg-light"><i class="bi bi-list-ol"></i></span>
+                        <select name="per_page" class="form-select">
+                            <option value="10" {{ request('per_page') == '10' ? 'selected' : '' }}>10</option>
+                            <option value="25" {{ request('per_page', '25') == '25' ? 'selected' : ( !request('per_page') ? 'selected' : '' ) }}>25</option>
+                            <option value="50" {{ request('per_page') == '50' ? 'selected' : '' }}>50</option>
+                            <option value="100" {{ request('per_page') == '100' ? 'selected' : '' }}>100</option>
+                        </select>
+                    </div>
+                </div>
+
                 <div class="col-md-3 d-flex align-items-end">
                     <div class="d-flex gap-2 w-100">
                         <button type="submit" class="btn btn-primary flex-grow-1">
@@ -136,25 +97,86 @@
             </form>
         </div>
     </div>
+{{-- Stats Cards --}}
+    <div class="row g-4 mb-4">
+        <div class="col-md-3">
+            <div class="card border-0 shadow-sm bg-gradient-primary text-white" style="background: linear-gradient(135deg, #2B5797 0%, #1E3A6F 100%);">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div>
+                            <small class="opacity-75">Total Records</small>
+                            <h2 class="mb-0 fw-bold" id="statTotalRecords">{{ $totalRecords ?? $records->count() }}</h2>
+                        </div>
+                        <i class="bi bi-database fs-1 opacity-50"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
 
+                <div class="col-md-3">
+            <div class="card border-0 shadow-sm bg-gradient-success text-white" style="background: linear-gradient(135deg, #059669 0%, #047857 100%);">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div>
+                            <small class="opacity-75">Total Paid</small>
+                            <h2 class="mb-0 fw-bold" id="statTotalPaid">0</h2>
+                        </div>
+                        <i class="bi bi-check-circle fs-1 opacity-50"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-3">
+            <div class="card border-0 shadow-sm bg-gradient-warning text-white" style="background: linear-gradient(135deg, #D97706 0%, #B45309 100%);">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div>
+                            <small class="opacity-75">Total Amount</small>
+                            <h2 class="mb-0 fw-bold" id="statTotalAmount">{{ number_format($totalNetSalary ?? $records->sum('net_salary'), 0) }}</h2>
+                        </div>
+                        <i class="bi bi-currency-dollar fs-1 opacity-50"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-3">
+            <div class="card border-0 shadow-sm bg-gradient-info text-white" style="background: linear-gradient(135deg, #0891B2 0%, #0E7490 100%);">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <div>
+                            <small class="opacity-75">On Vacation</small>
+                            <h2 class="mb-0 fw-bold" id="statTotalOnVacation">{{ $totalOnVacation ?? 0 }}</h2>
+                        </div>
+                        <i class="bi bi-clock-history fs-1 opacity-50"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
     {{-- Payroll Records Table --}}
     <div class="card border-0 shadow-sm">
         <div class="card-header bg-transparent border-0 pt-3 d-flex justify-content-between align-items-center">
             <h6 class="mb-0 fw-bold">
                 <i class="bi bi-list-check me-2 text-primary"></i>Payroll Records
-                <span class="badge bg-primary ms-2">{{ $records->total() }} Records</span>
+                <span class="badge bg-primary ms-2" id="recordsCountBadge">0 Records</span>
             </h6>
             <div class="dropdown">
                 <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown">
                     <i class="bi bi-download me-1"></i> Export
                 </button>
                 <ul class="dropdown-menu dropdown-menu-end">
-                    <li><a class="dropdown-item" href="#"><i class="bi bi-file-pdf me-2"></i>Export as PDF</a></li>
-                    <li><a class="dropdown-item" href="#"><i class="bi bi-file-excel me-2"></i>Export as Excel</a></li>
-                    <li><a class="dropdown-item" href="#"><i class="bi bi-printer me-2"></i>Print</a></li>
+                   
+                    <li>
+                        <a class="dropdown-item" href="{{ route('payroll.export.excel', ['month' => request('month')]) }}">
+                            <i class="bi bi-file-excel me-2"></i>Export as Excel
+                        </a>
+                    </li>
                 </ul>
             </div>
         </div>
+
         <div class="card-body p-0">
             <div class="table-responsive">
                 <table class="table table-hover align-middle mb-0" id="payrollTable">
@@ -172,106 +194,9 @@
                         </tr>
                     </thead>
                     <tbody>
-                        @forelse($records as $index => $record)
-                        <tr>
-                            <td>{{ $records->firstItem() + $index }}</td>
-                            <td>
-                                <div class="d-flex align-items-center gap-2">
-                                    @if($record->employee && $record->employee->photo)
-                                        <img src="{{ Storage::url($record->employee->photo) }}" class="rounded-circle" width="35" height="35" style="object-fit: cover;">
-                                    @else
-                                        <div class="rounded-circle bg-light d-flex align-items-center justify-content-center" style="width:35px;height:35px;">
-                                            <i class="bi bi-person text-secondary"></i>
-                                        </div>
-                                    @endif
-                                    <div>
-                                        <div class="fw-semibold">{{ $record->employee->full_name ?? 'N/A' }}</div>
-                                        <small class="text-muted">{{ $record->employee->employee_code ?? 'N/A' }}</small>
-                                    </div>
-                                </div>
-                            </td>
-                            <td>
-                                <div class="fw-semibold">{{ \Carbon\Carbon::parse($record->payroll_month)->format('F Y') }}</div>
-                                <small class="text-muted">{{ \Carbon\Carbon::parse($record->payroll_month)->format('M Y') }}</small>
-                            </td>
-                            <td>
-                                <span class="fw-semibold text-primary">{{ number_format($record->gross_salary, 2) }}</span>
-                            </td>
-                            <td>
-                                <span class="text-danger">{{ number_format($record->total_deductions, 2) }}</span>
-                            </td>
-                            <td>
-                                <span class="fs-5 fw-bold text-success">{{ number_format($record->net_salary, 2) }}</span>
-                            </td>
-                            <td>
-                                @php
-                                    $statusColors = [
-                                        'draft' => 'secondary',
-                                        'processed' => 'info',
-                                        'approved' => 'warning',
-                                        'paid' => 'success'
-                                    ];
-                                    $statusIcons = [
-                                        'draft' => 'bi-pencil',
-                                        'processed' => 'bi-gear',
-                                        'approved' => 'bi-check-circle',
-                                        'paid' => 'bi-cash-stack'
-                                    ];
-                                @endphp
-                                <span class="badge bg-{{ $statusColors[$record->status] ?? 'secondary' }} px-3 py-2">
-                                    <i class="{{ $statusIcons[$record->status] ?? 'bi-clock' }} me-1"></i>
-                                    {{ ucfirst($record->status) }}
-                                </span>
-                            </td>
-                            <td>
-                                <small>{{ $record->processed_at ? \Carbon\Carbon::parse($record->processed_at)->format('d/m/y') : '-' }}</small>
-                            </td>
-                            <td>
-                                <div class="btn-group btn-group-sm" role="group">
-                                    <a href="{{ route('payroll.slip', $record) }}" class="btn btn-outline-primary" title="Salary Slip">
-                                        <i class="bi bi-file-earmark-pdf"></i>
-                                    </a>
-                                    @if($record->status != 'paid')
-                                        <button type="button" class="btn btn-outline-success" title="Mark as Paid" onclick="updateStatus({{ $record->id }}, 'paid')">
-                                            <i class="bi bi-check-circle"></i>
-                                        </button>
-                                    @else
-                                        <button type="button" class="btn btn-outline-warning" title="Mark as Draft" onclick="updateStatus({{ $record->id }}, 'draft')">
-                                            <i class="bi bi-arrow-counterclockwise"></i>
-                                        </button>
-                                    @endif
-                                    <button type="button" class="btn btn-outline-danger" title="Delete" onclick="deleteRecord({{ $record->id }})">
-                                        <i class="bi bi-trash"></i>
-                                    </button>
-                                </div>
-                            </td>
-                        </tr>
-                        @empty
-                            <tr>
-                                <td colspan="9" class="text-center py-5">
-                                    <i class="bi bi-inbox fs-1 text-muted mb-3 d-block"></i>
-                                    <h6 class="text-muted">No payroll records found</h6>
-                                    <p class="text-muted small">Click "Process Payroll" to create your first payroll record</p>
-                                    <a href="{{ route('payroll.process') }}" class="btn btn-primary mt-2">
-                                        <i class="bi bi-calculator me-1"></i> Process Payroll
-                                    </a>
-                                </td>
-                            </tr>
-                        @endforelse
+                        {{-- DataTables will render rows via AJAX --}}
                     </tbody>
                 </table>
-            </div>
-        </div>
-        <div class="card-footer bg-transparent">
-            <div class="d-flex justify-content-between align-items-center">
-                <div>
-                    <small class="text-muted">
-                        Showing {{ $records->firstItem() ?? 0 }} to {{ $records->lastItem() ?? 0 }} of {{ $records->total() }} records
-                    </small>
-                </div>
-                <div>
-                    {{ $records->appends(request()->query())->links() }}
-                </div>
             </div>
         </div>
     </div>
@@ -281,17 +206,30 @@
 @push('styles')
 <link href="https://cdn.datatables.net/1.13.6/css/dataTables.bootstrap5.min.css" rel="stylesheet">
 <style>
-    .dataTables_wrapper .dataTables_filter,
-    .dataTables_wrapper .dataTables_length,
-    .dataTables_wrapper .dataTables_info,
-    .dataTables_wrapper .dataTables_paginate {
-        display: none;
-    }
+    /* UI Fix: Removed display:none to show DataTable search and info */
     .table > :not(caption) > * > * {
         padding: 1rem 0.75rem;
     }
     .badge {
         font-weight: 500;
+    }
+    /* DataTable UI Enhancements */
+    .dataTables_wrapper .dataTables_filter {
+        padding: 1rem;
+        float: right;
+    }
+    .dataTables_wrapper .dataTables_filter input {
+        border: 1px solid #dee2e6;
+        border-radius: 0.375rem;
+        padding: 0.4rem 0.8rem;
+        margin-left: 0.5rem;
+        outline: none;
+        box-shadow: none;
+    }
+    .dataTables_wrapper .dataTables_info {
+        padding: 1rem;
+        color: #6c757d;
+        font-size: 0.875rem;
     }
     .bg-gradient-primary {
         background: linear-gradient(135deg, #2B5797 0%, #1E3A6F 100%);
@@ -314,7 +252,7 @@
     function updateStatus(id, status) {
         let title = status === 'paid' ? 'Mark as Paid' : 'Mark as Draft';
         let text = status === 'paid' ? 'This will mark the payroll as paid and finalize it.' : 'This will change the status back to draft.';
-        
+
         Swal.fire({
             title: title,
             text: text,
@@ -337,7 +275,6 @@
                         'Accept': 'application/json'
                     },
                     success: function(response) {
-                        // If server returns JSON, use it. If server redirects, just reload.
                         if (response && response.success) {
                             Swal.fire({
                                 icon: 'success',
@@ -361,7 +298,7 @@
             }
         });
     }
-    
+
     function deleteRecord(id) {
         Swal.fire({
             title: 'Are you sure?',
@@ -375,9 +312,6 @@
         }).then((result) => {
             if (result.isConfirmed) {
                 $.ajax({
-                    // Correct route exists at: POST /payroll/{record}/status
-                    // We implement deletion by toggling to a dedicated 'deleted' workflow is NOT present.
-                    // So instead call a real delete endpoint we will add in controller: DELETE /payroll/{record}
                     url: '/payroll/' + id,
                     type: 'DELETE',
                     data: {
@@ -411,5 +345,212 @@
             }
         });
     }
+
+    $(document).ready(function () {
+        if (!($.fn.DataTable && $('#payrollTable').length)) return;
+
+        const table = $('#payrollTable').DataTable({
+            processing: true,
+            serverSide: true,
+            searching: true,
+            ordering: true,
+            pageLength: 10,
+            lengthChange: false,
+            info: true,
+            dom: "<'row px-3 pt-3'<'col-sm-12 col-md-6'l><'col-sm-12 col-md-6'f>>" +
+                 "<'row'<'col-sm-12'tr>>" +
+                 "<'row px-3 py-3'<'col-sm-12 col-md-5'i><'col-sm-12 col-md-7'p>>",
+            ajax: {
+                url: '{{ route('payroll.history.data') }}',
+                type: 'GET',
+                data: function (d) {
+                    const form = $('.card.border-0.shadow-sm.mb-4 form');
+                    const month = form.find('input[name="month"]').val();
+                    const status = form.find('select[name="status"]').val();
+                    const companyId = form.find('select[name="company_id"]').val();
+                    const perPage = form.find('select[name="per_page"]').val();
+                    d.month = month;
+                    d.status = status;
+                    d.company_id = companyId;
+                    // DataTables uses `length` for page size. Always set it from UI per_page.
+                    if (perPage) {
+                        d.length = parseInt(perPage, 10);
+                    } else if (d.length == null) {
+                        d.length = 10;
+                    }
+                }
+            },
+            language: {
+                search: "Search:",
+                searchPlaceholder: "Type to filter..."
+            },
+            columnDefs: [
+                { orderable: false, targets: [0, 8] },
+                { className: 'text-nowrap', targets: [0, 7] }
+            ],
+            
+            columns: [
+                {
+                    data: null,
+                    name: '#',
+                    render: function (data, type, row) {
+                        return row.seq ?? 1;
+                    }
+                },
+                {
+                    data: 'employee',
+                    name: 'employee',
+                    render: function (data) {
+                        const photo = data?.photo_url;
+                        const fullName = data?.full_name ?? 'N/A';
+                        const code = data?.employee_code ?? 'N/A';
+                        if (photo) {
+                            return `
+                                <div class="d-flex align-items-center gap-2">
+                                    <img src="${photo}" class="rounded-circle" width="35" height="35" style="object-fit: cover;">
+                                    <div>
+                                        <div class="fw-semibold">${fullName}</div>
+                                        <small class="text-muted">${code}</small>
+                                    </div>
+                                </div>
+                            `;
+                        }
+                        return `
+                            <div class="d-flex align-items-center gap-2">
+                                <div class="rounded-circle bg-light d-flex align-items-center justify-content-center" style="width:35px;height:35px;">
+                                    <i class="bi bi-person text-secondary"></i>
+                                </div>
+                                <div>
+                                    <div class="fw-semibold">${fullName}</div>
+                                    <small class="text-muted">${code}</small>
+                                </div>
+                            </div>
+                        `;
+                    }
+                },
+                {
+                    data: 'payroll_month',
+                    name: 'payroll_month',
+                    render: function (data) {
+                        if (!data) return '-';
+                        const d = new Date(data + '-01');
+                        const fmtFull = d.toLocaleString('default', { month: 'long', year: 'numeric' });
+                        const fmtShort = d.toLocaleString('default', { month: 'short', year: 'numeric' });
+                        return `<div class="fw-semibold">${fmtFull}</div><small class="text-muted">${fmtShort}</small>`;
+                    }
+                },
+                { data: 'gross_salary', name: 'gross_salary', render: $.fn.dataTable.render.number(',', '.', 2, '') },
+                { data: 'total_deductions', name: 'total_deductions', render: $.fn.dataTable.render.number(',', '.', 2, '') },
+                { data: 'net_salary', name: 'net_salary', render: $.fn.dataTable.render.number(',', '.', 2, '') },
+                {
+                    data: 'status',
+                    name: 'status',
+                    render: function (data) {
+                        const statusColors = {
+                            draft: 'secondary',
+                            processed: 'info',
+                            approved: 'warning',
+                            paid: 'success',
+                            pending: 'warning'
+                        };
+                        const statusIcons = {
+                            draft: 'bi-pencil',
+                            processed: 'bi-gear',
+                            approved: 'bi-check-circle',
+                            paid: 'bi-cash-stack',
+                            pending: 'bi-airplane'
+                        };
+                        const color = statusColors[data] ?? 'secondary';
+                        const icon = statusIcons[data] ?? 'bi-clock';
+                        const text = data === 'pending' ? 'On Vacation' : (data ?? '').toString().charAt(0).toUpperCase() + (data ?? '').toString().slice(1);
+                        return `<span class="badge bg-${color} px-3 py-2"><i class="${icon} me-1"></i>${text}</span>`;
+                    }
+                },
+                {
+                    data: 'processed_at',
+                    name: 'processed_at',
+                    render: function (data) {
+                        if (!data) return '-';
+                        const d = new Date(data);
+                        const day = String(d.getDate()).padStart(2, '0');
+                        const mon = String(d.getMonth() + 1).padStart(2, '0');
+                        const yr = String(d.getFullYear()).slice(-2);
+                        return `<small>${day}/${mon}/${yr}</small>`;
+                    }
+                },
+                {
+                    data: 'id',
+                    name: 'actions',
+                    orderable: false,
+                    render: function (id, type, row) {
+                        const status = row.status;
+                        if (status === 'pending') {
+                            return `
+                                <div class="btn-group btn-group-sm">
+                                    <a href="{{ route('payroll.process') }}" class="btn btn-outline-primary" title="Process Now">
+                                        <i class="bi bi-calculator"></i>
+                                    </a>
+                                </div>
+                            `;
+                        }
+                        const slipUrl = '{{ route('payroll.slip', ':id') }}'.replace(':id', id);
+
+                        let statusBtn = '';
+                        if (status !== 'paid') {
+                            statusBtn = `
+                                <button type="button" class="btn btn-outline-success" title="Mark as Paid" onclick="updateStatus(${id}, 'paid')">
+                                    <i class="bi bi-check-circle"></i>
+                                </button>
+                            `;
+                        } else {
+                            statusBtn = `
+                                <button type="button" class="btn btn-outline-warning" title="Mark as Draft" onclick="updateStatus(${id}, 'draft')">
+                                    <i class="bi bi-arrow-counterclockwise"></i>
+                                </button>
+                            `;
+                        }
+
+                        return `
+                            <div class="btn-group btn-group-sm" role="group">
+                                <a href="${slipUrl}" class="btn btn-outline-primary" title="Salary Slip">
+                                    <i class="bi bi-file-earmark-pdf"></i>
+                                </a>
+                                ${statusBtn}
+                                <button type="button" class="btn btn-outline-danger" title="Delete" onclick="deleteRecord(${id})">
+                                    <i class="bi bi-trash"></i>
+                                </button>
+                            </div>
+                        `;
+                    }
+                }
+            ],
+            drawCallback: function (settings) {
+                const info = settings.json;
+                if (info && typeof info.recordsFiltered !== 'undefined') {
+                    const total = info.recordsTotal ?? 0;
+                    const filtered = info.recordsFiltered ?? 0;
+
+                    // Update stats cards dynamically based on filters
+                    $('#statTotalRecords').text(filtered.toLocaleString());
+                    if (info.stats) {
+                        $('#statTotalPaid').text(info.stats.totalPaidCount.toLocaleString());
+                        $('#statTotalAmount').text(Math.round(info.stats.totalNetSalary).toLocaleString());
+                        $('#statTotalOnVacation').text(info.stats.totalOnVacation.toLocaleString());
+                    }
+                    $('#recordsCountBadge').text((filtered === total ? total : filtered) + ' Records');
+                }
+            }
+        });
+
+        const filterForm = $('.card.border-0.shadow-sm.mb-4 form');
+        filterForm.on('submit', function (e) {
+            e.preventDefault();
+            table.ajax.reload();
+        });
+
+        filterForm.find('select[name="per_page"]').on('change', function() {
+            table.page.len($(this).val()).draw();
+        });
+    });
 </script>
 @endpush

@@ -1,1 +1,89 @@
-@extends('layouts.app')&#10;&#10;@section('title', 'WPS Report')&#10;&#10;@section('content')&#10;<div class="d-flex align-items-center gap-3 mb-4">&#10;    <i class="bi bi-bank2 fs-2 text-success"></i>&#10;    <h2>WPS Report ({{ $month }})</h2>&#10;</div>&#10;&#10;<form method="GET" action="{{ route('payroll.wps') }}" class="mb-4">&#10;    <div class="row g-3">&#10;        <div class="col-md-4">&#10;            <input type="month" name="month" class="form-control" value="{{ $month }}">&#10;        </div>&#10;        <div class="col-md-8 d-flex">&#10;            <button class="btn btn-outline-secondary me-2">Filter</button>&#10;            <a href="{{ route('payroll.wps') }}" class="btn btn-outline-danger">Reset</a>&#10;        </div>&#10;    </div>&#10;</form>&#10;&#10;<div class="card">&#10;    <div class="card-header d-flex justify-content-between">&#10;        <h5 class="mb-0">WPS Data Export</h5>&#10;        <a href="{{ route('payroll.wps.export', ['month' => $month]) }}" class="btn btn-success"><i class="bi bi-download me-1"></i>Download SIF</a>&#10;    </div>&#10;    <div class="card-body p-0">&#10;        <div class="table-responsive">&#10;            <table class="table table-striped mb-0">&#10;                <thead>&#10;                    <tr>&#10;                        <th>WPS ID</th>&#10;                        <th>Employee</th>&#10;                        <th>IBAN</th>&#10;                        <th>Net Salary</th>&#10;                        <th>Action</th>&#10;                    </tr>&#10;                </thead>&#10;                <tbody>&#10;                    @forelse($wpsData as $row)&#10;                    <tr>&#10;                        <td><code>{{ $row['wps_personal_number'] }}</code></td>&#10;                        <td>{{ $row['employee_name'] }}</td>&#10;                        <td><code>{{ $row['iban'] }}</code></td>&#10;                        <td><strong>{{ number_format($row['net_salary'], 2) }}</strong></td>&#10;                        <td><span class="badge bg-success">Ready</span></td>&#10;                    </tr>&#10;                    @empty&#10;                    <tr><td colspan="5" class="text-center py-4">No data for selected month.</td></tr>&#10;                    @endforelse&#10;                </tbody>&#10;            </table>&#10;        </div>&#10;        @if(count($wpsData) > 100)&#10;            <div class="card-footer text-center py-3 bg-light">&#10;                Found <strong>{{ count($wpsData) }}</strong> records. Download SIF file above.&#10;            </div>&#10;        @endif&#10;    </div>&#10;</div>&#10;&#10;@endsection
+@extends('layouts.app')
+
+@section('title', 'WPS Report')
+
+@section('content')
+<div class="container-fluid px-4">
+    <div class="d-flex align-items-center justify-content-between mb-4">
+        <div class="d-flex align-items-center gap-3">
+            <div class="rounded-3 bg-info bg-opacity-10 p-3">
+                <i class="bi bi-bank fs-2 text-info"></i>
+            </div>
+            <div>
+                <h1 class="display-6 fw-bold mb-0" style="font-size: 2rem;">WPS Report</h1>
+                <p class="text-muted mb-0">Employee WPS details for the selected payroll month</p>
+            </div>
+        </div>
+
+        <div class="d-flex gap-2">
+            <a href="{{ route('payroll.reports', ['month' => $month]) }}" class="btn btn-outline-secondary">
+                <i class="bi bi-arrow-left me-1"></i> Back to Reports
+            </a>
+
+            {{-- If route exists, show download button. Otherwise this section will be ignored by the blade compiler. --}}
+            @if (isset($month))
+                <a href="{{ route('payroll.wps.export', ['month' => $month]) }}" class="btn btn-primary">
+                    <i class="bi bi-download me-1"></i> Download WPS
+                </a>
+            @endif
+        </div>
+    </div>
+
+    <div class="card border-0 shadow-sm mb-4">
+        <div class="card-header bg-transparent border-0 pt-3">
+            <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
+                <h6 class="mb-0 fw-bold">
+                    <i class="bi bi-calendar2-range me-2 text-info"></i>
+                    Payroll Month: <span class="fw-semibold">{{ $month }}</span>
+                </h6>
+
+                <form method="GET" action="{{ route('payroll.wps') }}" class="d-flex gap-2">
+                    <input type="hidden" name="month" value="{{ $month }}">
+
+                    <select class="form-select" name="company_id" aria-label="Filter by company" style="min-width: 220px;">
+                        <option value="" {{ empty($companyId) ? 'selected' : '' }}>All Companies</option>
+                        @foreach(($companies ?? []) as $company)
+                            <option value="{{ $company->id }}" {{ (string)($companyId ?? '') === (string)$company->id ? 'selected' : '' }}>
+                                {{ $company->company_name }} ({{ $company->company_code }})
+                            </option>
+                        @endforeach
+                    </select>
+
+                    <button type="submit" class="btn btn-outline-primary">
+                        <i class="bi bi-funnel me-1"></i> Filter
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <div class="card-body">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Employee Name</th>
+                            <th>WPS Number</th>
+                            <th class="text-end">WPS First Salary</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @forelse($wpsData as $row)
+                            <tr>
+                                <td>{{ $row['employee_name'] }}</td>
+                                <td><code>{{ $row['wps_number'] }}</code></td>
+                                <td class="text-end"><strong>{{ number_format((float)($row['wps_first_salary'] ?? 0), 2) }}</strong></td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="3" class="text-center py-4">No data for selected month.</td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+@endsection
+
+

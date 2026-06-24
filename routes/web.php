@@ -83,12 +83,33 @@ Route::middleware(['auth'])->group(function () {
     Route::resource('users', UserController::class);
 Route::resource('companies', CompanyController::class);
 
+// ── Permission Master (Admin) ──────────────────────────────────────────────
+Route::middleware(['auth'])->group(function () {
+    Route::prefix('permissions')->name('permissions.')->group(function () {
+        Route::get('/roles', [\App\Http\Controllers\PermissionController::class, 'rolesIndex'])->name('roles.index');
+        Route::get('/roles/create', [\App\Http\Controllers\PermissionController::class, 'rolesCreate'])->name('roles.create');
+        Route::post('/roles', [\App\Http\Controllers\PermissionController::class, 'rolesStore'])->name('roles.store');
+        Route::get('/roles/{role}/permissions', [\App\Http\Controllers\PermissionController::class, 'rolePermissionsEdit'])->name('roles.permissions.edit');
+        Route::put('/roles/{role}/permissions', [\App\Http\Controllers\PermissionController::class, 'rolePermissionsUpdate'])->name('roles.permissions.update');
+
+        Route::get('/permissions', [\App\Http\Controllers\PermissionController::class, 'permissionsIndex'])->name('permissions.index');
+        Route::get('/permissions/create', [\App\Http\Controllers\PermissionController::class, 'permissionsCreate'])->name('permissions.create');
+        Route::post('/permissions', [\App\Http\Controllers\PermissionController::class, 'permissionsStore'])->name('permissions.store');
+
+        Route::get('/users/{user}/roles', [\App\Http\Controllers\PermissionController::class, 'userRolesEdit'])->name('users.roles.edit');
+        Route::put('/users/{user}/roles', [\App\Http\Controllers\PermissionController::class, 'userRolesUpdate'])->name('users.roles.update');
+    });
+});
+
 // Company documents (AJAX)
 Route::get('/companies/{company}/documents', [CompanyController::class, 'documents'])
     ->name('companies.documents');
 Route::get('/company-documents/{document}/file', [CompanyController::class, 'documentFile'])
     ->name('companies.documents.file');
 Route::resource('vehicles', VehicleController::class);
+Route::post('/vehicles/{vehicle}/documents', [VehicleController::class, 'uploadDocument'])->name('vehicles.documents.upload');
+
+
 
 
     // ── Employees ─────────────────────────────────────────────────────────────
@@ -123,6 +144,7 @@ Route::resource('vehicles', VehicleController::class);
 
     // ── Payroll ───────────────────────────────────────────────────────────────
     Route::prefix('payroll')->name('payroll.')->group(function () {
+
         Route::get('/employees/by-company', [PayrollController::class, 'getEmployeesByCompany'])->name('employees.by.company');
         Route::get('/employee-defaults/{id}', [PayrollController::class, 'employeeDefaults'])->name('employee-defaults');
         Route::get('/process', [PayrollController::class, 'processForm'])->name('process');
@@ -130,9 +152,13 @@ Route::resource('vehicles', VehicleController::class);
         Route::post('/preview-breakdown', [PayrollController::class, 'previewBreakdown'])->name('preview.breakdown');
         Route::get('/bulk', [PayrollController::class, 'bulkForm'])->name('bulk');
         Route::post('/bulk', [PayrollController::class, 'bulkProcess'])->name('bulk.process');
+        Route::post('/bulk/preview', [PayrollController::class, 'bulkPreview'])->name('bulk.preview');
+        Route::post('/bulk/preview/export', [PayrollController::class, 'exportBulkPreview'])->name('bulk.preview.export');
+
         Route::get('/custom-payment', [PayrollController::class, 'customPaymentForm'])->name('custom-payment');
         Route::post('/custom-payment', [PayrollController::class, 'customPayment'])->name('custom-payment.store');
         Route::get('/history', [PayrollController::class, 'history'])->name('history');
+        Route::get('/history/data', [PayrollController::class, 'historyData'])->name('history.data');
         Route::post('/{record}/status', [PayrollController::class, 'updateStatus'])->name('status');
         Route::delete('/{record}', [PayrollController::class, 'destroy'])->name('destroy');
         Route::get('/{record}/slip', [PayrollController::class, 'salarySlip'])->name('slip');
@@ -149,11 +175,9 @@ Route::resource('vehicles', VehicleController::class);
     });
 
     // ── Advances ──────────────────────────────────────────────────────────────
+    Route::get('/advances/data', [AdvanceController::class, 'getData'])->name('advances.data');
     Route::resource('advances', AdvanceController::class)->except(['edit', 'update']);
     Route::get('/advances/{advance}/receipt', [AdvanceController::class, 'receipt'])->name('advances.receipt');
 
-    // ── Settings & Users (Admin only) ─────────────────────────────────────────
-    Route::middleware(['can:admin'])->group(function () {
-
-    });
 });
+

@@ -11,7 +11,9 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
 class PayrollExport implements FromCollection, WithHeadings, WithMapping, WithStyles
 {
-    public function __construct(private string $month) {}
+    public function __construct(private string $month)
+    {
+    }
 
     public function collection()
     {
@@ -24,13 +26,29 @@ class PayrollExport implements FromCollection, WithHeadings, WithMapping, WithSt
     public function headings(): array
     {
         return [
-            'Employee Code', 'Employee Name', 'Department',
-            'Working Days', 'Present Days', 'Leave Days', 'OT Hours',
-            'Basic Salary', 'Housing', 'Transport', 'Medical', 'Other Allowance',
-            'Overtime Amount', 'Gross Salary',
-            'Food Ded.', 'Visa Ded.', 'Insurance Ded.', 'Advance Ded.', 'Other Ded.',
-            'Total Deductions', 'Net Salary',
-            'WPS 1st Transfer', 'WPS 2nd Transfer',
+            'Employee Code',
+            'Employee Name',
+            'Department',
+            'Working Days',
+            'Present Days',
+            'Leave Days',
+            'OT Hours',
+            'Basic Salary',
+            'Housing',
+            'Transport',
+            'Medical',
+            'Other Allowance',
+            'Overtime Amount',
+            'Gross Salary',
+            'Food Ded.',
+            'Visa Ded.',
+            'Insurance Ded.',
+            'Advance Ded.',
+            'Other Ded.',
+            'Total Deductions',
+            'Net Salary',
+            'WPS 1st Transfer',
+            'WPS 2nd Transfer',
             'Status',
         ];
     }
@@ -68,10 +86,13 @@ class PayrollExport implements FromCollection, WithHeadings, WithMapping, WithSt
     public function styles(Worksheet $sheet): array
     {
         return [
-            1 => ['font' => ['bold' => true], 'fill' => [
-                'fillType' => \PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID,
-                'startColor' => ['argb' => 'FF2B5797'],
-            ]],
+            1 => [
+                'font' => ['bold' => true],
+                'fill' => [
+                    'fillType' => \PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID,
+                    'startColor' => ['argb' => 'FF2B5797'],
+                ]
+            ],
         ];
     }
 }

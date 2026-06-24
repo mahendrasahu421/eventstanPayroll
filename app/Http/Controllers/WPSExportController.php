@@ -40,6 +40,8 @@ class WPSExportController extends Controller
                 'employee_name' => (string) ($employee->full_name ?? trim(($employee->first_name ?? '').' '.($employee->last_name ?? ''))),
                 'iban' => $iban,
                 'net_salary' => (float) ($record->net_salary ?? 0),
+                // Company ID = company_code
+                'company_id' => (string) ($employee->company?->company_code ?? ''),
             ];
         }
 
@@ -57,17 +59,47 @@ class WPSExportController extends Controller
     public function exportWps(string $month)
     {
         try {
-            $rows = $this->buildWpsRows($month);
+            $records = PayrollRecord::with(['employee.company'])
+                ->where('payroll_month', $month)
+                ->whereIn('status', ['paid', 'processed', 'approved'])
+                ->get();
+
+            // Keep stable order by WPS personal number
+            $rows = [];
+            foreach ($records as $record) {
+                $employee = $record->employee;
+                if (! $employee) {
+                    continue;
+                }
+
+                $wpsNumber = (string) ($employee->wps_personal_number ?? $employee->employee_code ?? '');
+                if ($wpsNumber === '') {
+                    continue;
+                }
+
+                $rows[] = [
+                    'wps_personal_number' => $wpsNumber,
+                    'company_id' => (string) ($employee->company?->company_code ?? ''),
+                    'iban' => (string) ($employee->iban ?? ''),
+                    // NEW: WPS First Salary comes from stored split on PayrollRecord
+                    'wps_first_salary' => (float) ($record->wps_first_transfer ?? 0),
+                ];
+            }
+
+            usort($rows, function ($a, $b) {
+                return strcmp((string) $a['wps_personal_number'], (string) $b['wps_personal_number']);
+            });
 
             $filename = 'WPS_SIF_' . Str::replace('-', '', $month) . '.txt';
 
             $lines = [];
             foreach ($rows as $row) {
-                // Format: personalNumber,IBAN,amount
+                // Format: personalNumber,CompanyID(=company_code),IBAN,WPSFirstSalary(First transfer)
                 $lines[] = implode(',', [
                     preg_replace('/\s+/', '', $row['wps_personal_number']),
-                    preg_replace('/\s+/', '', $row['iban']),
-                    number_format((float) $row['net_salary'], 2, '.', ''),
+                    preg_replace('/\s+/', '', $row['company_id'] ?? ''),
+                    preg_replace('/\s+/', '', $row['iban'] ?? ''),
+                    number_format((float) $row['wps_first_salary'], 2, '.', ''),
                 ]);
             }
 
@@ -81,5 +113,6 @@ class WPSExportController extends Controller
             abort(500, 'WPS export failed: ' . $e->getMessage());
         }
     }
+
 }
 

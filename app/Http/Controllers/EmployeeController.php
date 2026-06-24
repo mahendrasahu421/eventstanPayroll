@@ -133,8 +133,11 @@ class EmployeeController extends Controller
     public function index(Request $request)
     {
         $departments = Department::where('is_active', true)->orderBy('name')->get();
-        return view('employees.index', compact('departments'));
+        $companies = Company::where('is_active', true)->orderBy('company_name')->get();
+
+        return view('employees.index', compact('departments', 'companies'));
     }
+
 
     public function create()
     {

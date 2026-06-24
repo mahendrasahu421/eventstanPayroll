@@ -8,9 +8,11 @@
         <h2 class="mb-0"><i class="bi bi-truck-front text-primary me-2"></i>Vehicle Master</h2>
         <div class="text-muted">Track vehicles and expiry alerts</div>
     </div>
-    <a href="{{ route('vehicles.create') }}" class="btn btn-primary">
-        <i class="bi bi-plus-circle"></i> Add Vehicle
-    </a>
+    @can('create', App\Models\Vehicle::class)
+        <a href="{{ route('vehicles.create') }}" class="btn btn-primary">
+            <i class="bi bi-plus-circle"></i> Add Vehicle
+        </a>
+    @endcan
 </div>
 
 @if($expiringVehicles->count())
@@ -37,6 +39,7 @@
                         <th>Registration</th>
                         <th>Insurance</th>
                         <th>Permit</th>
+                        <th>Documents</th>
                         <th>Status</th>
                         <th width="110">Actions</th>
                     </tr>
@@ -64,26 +67,37 @@
                                 </td>
                             @endforeach
                             <td>
+                                @if($vehicle->documents_count > 0)
+                                    <a href="{{ route('vehicles.edit', $vehicle) }}" class="badge bg-info text-dark text-decoration-none">{{ $vehicle->documents_count }} file(s)</a>
+                                @else
+                                    <span class="badge bg-light text-dark">None</span>
+                                @endif
+                            </td>
+                            <td>
                                 <span class="badge {{ $vehicle->is_active ? 'bg-success' : 'bg-secondary' }}">
                                     {{ $vehicle->is_active ? 'Active' : 'Inactive' }}
                                 </span>
                             </td>
                             <td>
                                 <div class="btn-group btn-group-sm">
-                                    <a href="{{ route('vehicles.edit', $vehicle) }}" class="btn btn-outline-warning">
-                                        <i class="bi bi-pencil"></i>
-                                    </a>
-                                    <form method="POST" action="{{ route('vehicles.destroy', $vehicle) }}" onsubmit="return confirm('Delete this vehicle?');">
-                                        @csrf
-                                        @method('DELETE')
-                                        <button class="btn btn-outline-danger"><i class="bi bi-trash"></i></button>
-                                    </form>
+                                    @can('update', $vehicle)
+                                        <a href="{{ route('vehicles.edit', $vehicle) }}" class="btn btn-outline-warning">
+                                            <i class="bi bi-pencil"></i>
+                                        </a>
+                                    @endcan
+                                    @can('delete', $vehicle)
+                                        <form method="POST" action="{{ route('vehicles.destroy', $vehicle) }}" onsubmit="return confirm('Delete this vehicle?');">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button class="btn btn-outline-danger"><i class="bi bi-trash"></i></button>
+                                        </form>
+                                    @endcan
                                 </div>
                             </td>
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="9" class="text-center text-muted py-5">No vehicles found.</td>
+                            <td colspan="10" class="text-center text-muted py-5">No vehicles found.</td>
                         </tr>
                     @endforelse
                 </tbody>
