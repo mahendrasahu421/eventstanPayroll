@@ -110,30 +110,32 @@ class PayrollService
         $dailyRate = $workingDays > 0 ? round($totalMonthly / $workingDays, 2) : 0;
 
         return [
-            'working_days' => $workingDays,
-            'present_days' => $presentDays,
-            'leave_days' => $leaveDays,
-            'overtime_hours' => $overtimeHrs,
-            'basic_salary' => $basicSalary,
-            'increment_amount' => $incrementAmount,
-            'total_monthly' => $totalMonthly,
-            'daily_rate' => $dailyRate,
+            'working_days'        => $workingDays,
+            'present_days'        => $presentDays,
+            'leave_days'          => $leaveDays,
+            'overtime_hours'      => $overtimeHrs,
+            'basic_salary'        => $basicSalary,
+            'increment_amount'    => $incrementAmount,
+            'total_monthly'       => $totalMonthly,
+            'daily_rate'          => $dailyRate,
             'overtime_rate_per_hour' => (float) ($salary->overtime_rate_per_hour ?? 0),
-            'housing_allowance' => $housingAllowance,
+            'housing_allowance'   => $housingAllowance,
             'transport_allowance' => $transportAllowance,
-            'medical_allowance' => $medicalAllowance,
-            'other_allowance' => $otherAllowance,
-            'overtime_amount' => $overtimeAmount,
-            'gross_salary' => $grossSalary,
+            'medical_allowance'   => $medicalAllowance,
+            'other_allowance'     => $otherAllowance,
+            'overtime_amount'     => $overtimeAmount,
+            'gross_salary'        => $grossSalary,
             'food_deduction' => $foodDeduction,
             'visa_deduction' => $visaDeduction,
             'insurance_deduction' => $insuranceDeduction,
             'advance_deduction' => $advanceDeduction,
             'other_deduction' => $otherDeduction,
-            'total_deductions' => $totalDeductions,
-            'net_salary' => $netSalary,
-            'wps_first_transfer' => $wpsFirstTransfer,
+            'total_deductions'    => $totalDeductions,
+            'net_salary'          => $netSalary,
+            'wps_first_transfer'  => $wpsFirstTransfer,
             'wps_second_transfer' => $wpsSecondTransfer,
+            'extra_salary_last_month' => 0,
+            'extra_salary_paid' => 0,
             'range_start' => $startDate->toDateString(),
             'range_end' => $endDate->toDateString(),
         ];
@@ -144,6 +146,7 @@ class PayrollService
      */
     public function calculateBreakdownPreview(Employee $employee, string $month, array $inputs = []): array
     {
+
         // Normalize incoming numeric inputs (same keys as processEmployee)
         foreach ([
             'working_days', 'present_days', 'leave_days', 'overtime_hours',
@@ -255,6 +258,23 @@ class PayrollService
         $totalMonthly = $basicSalary + $incrementAmount;
         $dailyRate = $workingDays > 0 ? round($totalMonthly / $workingDays, 2) : 0;
 
+        // Extra Salary Carry Forward (preview): apply previous month active carry.
+        $prevMonth = Carbon::parse($month)->subMonthNoOverflow()->format('Y-m');
+        $extraSalaryLastMonth = (float) (
+            \App\Models\ExtraSalaryCarryForward::where('employee_id', $employee->id)
+                ->where('source_payroll_month', $prevMonth)
+                ->where('status', 'active')
+                ->sum('carry_amount')
+        );
+
+        $netSalaryAfterRecovery = round($netSalary, 2);
+        $wpsSecondTransferAfterRecovery = round($netSalaryAfterRecovery - $wpsFirstTransfer, 2);
+
+        $extraSalaryPaidAfterRecovery = 0.0;
+        if ((float) $wpsSecondTransferAfterRecovery < 0) {
+            $extraSalaryPaidAfterRecovery = round(abs((float) $wpsSecondTransferAfterRecovery), 2);
+        }
+
         return [
             'working_days'        => $workingDays,
             'present_days'        => $presentDays,
@@ -285,7 +305,12 @@ class PayrollService
             'net_salary'          => $netSalary,
 
             'wps_first_transfer'  => $wpsFirstTransfer,
-            'wps_second_transfer' => $wpsSecondTransfer,
+            'wps_second_transfer' => $wpsSecondTransferAfterRecovery,
+
+            'extra_salary_last_month' => $extraSalaryLastMonth,
+            'extra_salary_paid' => $extraSalaryPaidAfterRecovery,
+            'carry_forward_salary' => round($extraSalaryLastMonth, 2),
+
         ];
     }
 
@@ -422,12 +447,84 @@ $workingDays  = $this->resolveWorkingDaysFromCompany($employee);
             }
 
             // Second transfer receives the remainder of net salary after subtracting first transfer.
-            $wpsSecondTransfer = max(0, $netSalary - $wpsFirstTransfer);
+            // NOTE: Do not clamp here; we need the raw (can be negative) amount to determine carry-forward.
+            $wpsSecondRaw = $netSalary - $wpsFirstTransfer; // can be negative
+            $wpsSecondTransfer = max(0, $wpsSecondRaw);
 
+            // Extra Salary Carry Forward (generated when balance would go negative)
+            // Requirements:
+            // - When balance becomes negative, store that magnitude as carry-forward amount.
+            // - Next payroll automatically deducts/adjusts using last month carry.
+            // - Maintain history/log per employee.
+
+
+            // Carry to be applied from previous month (last month extra salary)
+            $prevMonth = Carbon::parse($month)->subMonthNoOverflow()->format('Y-m');
+
+            $extraSalaryLastMonth = (float) (
+                \App\Models\ExtraSalaryCarryForward::where('employee_id', $employee->id)
+                    ->where('source_payroll_month', $prevMonth)
+                    ->where('status', 'active')
+                    ->sum('carry_amount')
+            );
+
+
+            // Carry Forward Salary (WPS Overpayment Recovery)
+            // Treat carry-forward recovery as a real deduction component.
+            $carryForwardSalary = round($extraSalaryLastMonth, 2);
+            $totalDeductionsWithCarryForward = round($totalDeductions + $carryForwardSalary, 2);
+
+            $netSalaryAfterRecovery = round($grossSalary - $totalDeductionsWithCarryForward, 2);
+
+            // Recompute second transfer after applying recovery.
+
+            // Allow negative again (continued shortage) so we can carry forward further.
+            $wpsSecondTransferAfterRecovery = round($netSalaryAfterRecovery - $wpsFirstTransfer, 2);
+
+            // If WPS First Transfer is more than Net Salary (before recovery), the difference is carried forward.
+            $extraSalaryPaidAfterRecovery = 0.0;
+            $extraSalaryPaidAfterRecovery = round(max(0, $wpsFirstTransfer - $netSalary), 2);
+
+            // ── Idempotent Extra Salary carry-forward recovery ───────────────
+            // If this payroll_month was already processed for this employee,
+            // do not re-mark previous carry rows / re-create duplicate active rows.
+            $alreadyHandledExtraSalaryRecovery = PayrollRecord::where('employee_id', $employee->id)
+                ->where('payroll_month', $month)
+                ->whereIn('status', ['paid', 'processed', 'approved'])
+                ->whereNotNull('processed_at')
+                ->exists();
+
+            // Mark previous month carry rows as recovered (exactly once).
+            if (! $alreadyHandledExtraSalaryRecovery && $extraSalaryLastMonth > 0) {
+                \App\Models\ExtraSalaryCarryForward::where('employee_id', $employee->id)
+                    ->where('source_payroll_month', $prevMonth)
+                    ->where('status', 'active')
+                    ->update([
+                        'recovery_payroll_month' => $month,
+                        'recovered_amount' => DB::raw('carry_amount'),
+                        'status' => 'recovered',
+                    ]);
+            }
+
+            // Create/update the active carry for next cycle.
+            if ($extraSalaryPaidAfterRecovery > 0) {
+                \App\Models\ExtraSalaryCarryForward::updateOrCreate(
+                    [
+                        'employee_id' => $employee->id,
+                        'source_payroll_month' => $month,
+                    ],
+                    [
+                        'carry_amount' => $extraSalaryPaidAfterRecovery,
+                        'status' => 'active',
+                        'created_by' => auth()->id(),
+                    ]
+                );
+            }
 
 
             // ── Save / update record ──────────────────────────────────────────
             $record = PayrollRecord::updateOrCreate(
+
                 ['employee_id' => $employee->id, 'payroll_month' => $month],
                 [
                     'working_days'        => $workingDays,
@@ -446,11 +543,13 @@ $workingDays  = $this->resolveWorkingDaysFromCompany($employee);
                     'insurance_deduction' => $insuranceDeduction,
                     'advance_deduction'   => $advanceDeduction,
                     'other_deduction'     => $otherDeductionValue,
-
-                    'total_deductions'    => $totalDeductions,
-                    'net_salary'          => $netSalary,
+                    
+                    'carry_forward_salary' => round($extraSalaryLastMonth, 2),
+                    'total_deductions'    => round($totalDeductions + round($extraSalaryLastMonth, 2), 2),
+                    'net_salary'          => round($netSalaryAfterRecovery, 2),
                     'wps_first_transfer'  => $wpsFirstTransfer,
-                    'wps_second_transfer' => $wpsSecondTransfer,
+                    'wps_second_transfer' => max(0, $wpsSecondTransferAfterRecovery),
+
                     'status'              => $status,
                     'processed_by'        => $status === 'processed' ? auth()->id() : null,
                     'processed_at'        => $status === 'processed' ? now() : null,
@@ -458,10 +557,14 @@ $workingDays  = $this->resolveWorkingDaysFromCompany($employee);
                 ]
             );
 
-            // ── Record advance recovery ───────────────────────────────────────
+            // ── Record advance recovery (idempotent per advance+month) ─────────
+            // Always record when payroll is being finalized/paid.
+            // (Idempotency in recordAdvanceRecovery prevents duplicates on re-runs.)
             if ($advanceDeduction > 0 && $status === 'paid') {
                 $this->recordAdvanceRecovery($employee, $record, $advanceDeduction, $month);
             }
+
+
 
 
             return $record;
@@ -538,12 +641,22 @@ $workingDays  = $this->resolveWorkingDaysFromCompany($employee);
             $deductible = min($advance->installment_amount, $advance->pending_amount, $remaining);
             if ($deductible <= 0) continue;
 
+            // Idempotency: do not create duplicate recovery for same advance + month
+            $alreadyRecovered = AdvanceRecovery::where('advance_payment_id', $advance->id)
+                ->where('recovery_month', $month)
+                ->exists();
+
+            if ($alreadyRecovered) {
+                continue;
+            }
+
             AdvanceRecovery::create([
                 'advance_payment_id' => $advance->id,
                 'payroll_record_id'  => $record->id,
                 'amount'             => $deductible,
                 'recovery_month'     => $month,
             ]);
+
 
             $advance->increment('paid_installments');
             $advance->increment('recovered_amount', $deductible);

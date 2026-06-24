@@ -108,6 +108,7 @@
                                         <th>Visa Deduction</th>
                                         <th>Insurance Deduction</th>
                                         <th>Advance Payments</th>
+                                        <th>Carry Forward Salary</th>
                                         <th>Other Deductions</th>
                                         <th>Total Deductions</th>
                                         <th>Net Salary</th>
@@ -176,7 +177,8 @@
                 let payrollData = [];
                 let editMode = false;
 
-                const PREVIEW_COLUMNS = [
+const PREVIEW_COLUMNS = [
+                    'carry_forward_salary',
                     'employee_id',
                     'employee_name',
                     'wps_id',
@@ -234,29 +236,60 @@
 
                     // Normalize and parse employee IDs from multiple possible Excel header spellings.
                     // Excel can contain: 1, "1", "1.0", " 1 ", "ID: 12", etc.
-                    const parsed = data.map((row) => {
-                        // Bulk Excel me column sirf yahi hai: Employee ID/Code, Employee Name,
-                        // No. of Present Days, OT Hours.
-                        // Apne requirement ke hisaab se Employee Code ko key bana rahe hain.
-                        const rawCode = row['Employee Code'] ?? row['employee_code'] ?? row['Employee ID'] ?? row['employee_id'] ?? null;
+                    const normalizedRow = (obj) => {
+                        const out = {};
+                        if (!obj || typeof obj !== 'object') return out;
+                        Object.keys(obj).forEach((k) => {
+                            const nk = String(k).trim().toLowerCase();
+                            out[nk] = obj[k];
+                        });
+                        return out;
+                    };
 
-                        let employeeCode = null;
-                        if (rawCode !== null && rawCode !== undefined && String(rawCode).trim() !== '') {
-                            employeeCode = String(rawCode).trim();
-                        }
+                    const toCleanEmployeeCode = (raw) => {
+                        if (raw === null || raw === undefined) return null;
+                        const s = String(raw).trim();
+                        if (s === '') return null;
+                        if (/^-?\d+(\.0+)?$/.test(s)) return String(Math.trunc(Number(s)));
+                        return s;
+                    };
+
+                    const parsed = data.map((row) => {
+                        const r = normalizedRow(row);
+
+                        const rawCode =
+                            r['employee code'] ??
+                            r['employeeid'] ??
+                            r['employee id'] ??
+                            r['employee_code'] ??
+                            r['employee_id'] ??
+                            null;
+
+                        const employeeCode = toCleanEmployeeCode(rawCode);
+
+                        const employeeName =
+                            r['employee name'] ?? r['employee_name'] ?? r['employeename'] ?? '';
+
+                        const presentRaw =
+                            r['no. of present days'] ??
+                            r['no of present days'] ??
+                            r['present days'] ??
+                            r['present_days'] ??
+                            0;
+
+                        const overtimeRaw =
+                            r['ot hours'] ?? r['overtime hours'] ?? r['overtime_hours'] ?? 0;
 
                         return {
                             employee_code: employeeCode,
-                            // UI me display ke liye
-                            employee_name: row['Employee Name'] ?? row['employee_name'] ?? '',
-                            present_days: parseInt(row['No. of Present Days'] ?? row['Present Days'] ?? row[
-                                'present_days'] ?? 0, 10) || 0,
-                            overtime_hours: parseFloat(row['OT Hours'] ?? row['Overtime Hours'] ?? row[
-                                'overtime_hours'] ?? 0) || 0,
+                            employee_name: employeeName,
+                            present_days: parseInt(presentRaw, 10) || 0,
+                            overtime_hours: parseFloat(overtimeRaw) || 0,
                             selected: true,
                             _raw_employee_code: rawCode,
                         };
                     });
+
 
                     // Keep only valid IDs (> 0) for preview calculation.
                     payrollData = parsed.filter((r) => r.employee_code && String(r.employee_code).trim() !== '');
@@ -330,17 +363,25 @@
 
                         success: function(resp) {
                             if (resp && resp.success && Array.isArray(resp.rows)) {
-                                payrollData = resp.rows.map((row, idx) => ({
-                                    ...payrollData[idx],
-                                    ...row,
-                                    selected: payrollData[idx]?.selected ?? true,
-                                }));
+                                // Match by employee_code to avoid any index mismatch
+                                const selectedMap = new Map(
+                                    payrollData.map((r) => [String(r.employee_code ?? ''), !!r.selected])
+                                );
+
+                                payrollData = resp.rows.map((row) => {
+                                    const code = String(row.employee_code ?? '');
+                                    return {
+                                        ...row,
+                                        selected: selectedMap.has(code) ? selectedMap.get(code) : true,
+                                    };
+                                });
                             }
 
                             renderTable();
                             $('#processAllBtn').prop('disabled', false);
                             showAlert(`Loaded ${payrollData.length} valid employees from Excel`, 'success');
                         },
+
                         error: function(xhr) {
                             showAlert('Preview calculation failed. Please check template columns.',
                                 'danger');
@@ -376,14 +417,23 @@
 
                     const renderEditableNumber = (value, field, opts = {}) => {
                         const v = (value ?? 0);
+
                         if (!editMode) return formatNumber(v);
 
                         const minAttr = opts.min !== undefined ? ` min="${opts.min}"` : '';
                         const maxAttr = opts.max !== undefined ? ` max="${opts.max}"` : '';
                         const stepAttr = opts.step !== undefined ? ` step="${opts.step}"` : '';
 
-                        return `<input type="number" class="form-control form-control-sm edit-input" data-field="${field}" value="${v}"${stepAttr}${minAttr}${maxAttr}>`;
+                        // Show 2 decimals in edit mode input value as well.
+                        const num = Number(String(v).trim());
+                        const displayValue = Number.isFinite(num) ? num.toFixed(2) : '0.00';
+
+                        // If caller didn't provide step, default to 0.01 so UI aligns with 2-decimal display.
+                        const finalStepAttr = opts.step === undefined ? ' step="0.01"' : stepAttr;
+
+                        return `<input type="number" class="form-control form-control-sm edit-input" data-field="${field}" value="${displayValue}"${finalStepAttr}${minAttr}${maxAttr}>`;
                     };
+
 
                     payrollData.forEach((item, index) => {
                         const netSalary = calculateNetSalary(item);
@@ -414,6 +464,7 @@
                     <td>${renderEditableNumber(item.visa_deduction ?? 0, 'visa_deduction')}</td>
                     <td>${renderEditableNumber(item.insurance_deduction ?? 0, 'insurance_deduction')}</td>
                     <td>${renderEditableNumber(item.advance_payments ?? 0, 'advance_payments')}</td>
+                    <td>${renderEditableNumber(item.carry_forward_salary ?? 0, 'carry_forward_salary')}</td>
                     <td>${renderEditableNumber(item.other_deductions ?? 0, 'other_deductions')}</td>
                     <td>${renderEditableNumber(item.total_deductions ?? 0, 'total_deductions')}</td>
                     <td class="fw-bold text-primary">${editMode ? renderEditableNumber(item.net_salary ?? netSalary, 'net_salary') : formatNumber(item.net_salary ?? netSalary)}</td>
@@ -435,6 +486,7 @@
 
                     const numericFields = new Set([
                                 'company_id',
+                                'carry_forward_salary',
                                 'basic_pay',
                                 'increment_value',
                                 'total_basic_pay',
@@ -706,12 +758,21 @@
                 });
 
                 function formatNumber(value) {
-                    const num = parseFloat(value) || 0;
-                    return 'AED ' + num.toLocaleString('en-US', {
-                        minimumFractionDigits: 0,
-                        maximumFractionDigits: 0
-                    });
+                    // Requirement: no whole-number rounding; always show exactly 2 decimals.
+                    // This is a formatting-only helper; calculations remain backend-accurate.
+                    if (value === null || value === undefined || value === '') return 'AED 0.00';
+
+                    // Use the string value to avoid JS floating parsing artifacts.
+                    const raw = String(value).trim();
+                    const num = Number(raw);
+                    if (!Number.isFinite(num)) return 'AED 0.00';
+
+                    // Format with exactly 2 decimals.
+                    // toFixed(2) returns a string with 2 decimals (no whole-number formatting).
+                    return 'AED ' + num.toFixed(2);
                 }
+
+
 
                 function escapeHtml(str) {
                     if (str === null || str === undefined) return '';

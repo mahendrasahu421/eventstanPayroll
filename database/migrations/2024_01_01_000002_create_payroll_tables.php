@@ -32,6 +32,7 @@ return new class extends Migration
             $table->decimal('insurance_deduction', 10, 2)->default(0);
             $table->decimal('advance_deduction', 10, 2)->default(0);
             $table->decimal('other_deduction', 10, 2)->default(0);
+            $table->decimal('carry_forward_salary', 10, 2)->default(0);
             $table->decimal('total_deductions', 12, 2)->default(0);
 
             // Net & WPS

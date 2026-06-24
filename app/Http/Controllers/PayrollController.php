@@ -84,11 +84,11 @@ class PayrollController extends Controller
 
                 $inputs = [
                     'employee_id' => (int) $employee->id,
-                    'month' => $month,
-                    'payroll_month' => $month,
-                    'working_days' => $workingDaysForEmployee,
-                    'working_days_input' => $workingDaysForEmployee,
-                    'present_days' => $presentDays,
+                'month' => $month,
+                'payroll_month' => $month,
+                'working_days' => max(1, (int) ($employee->company?->working_days_per_month ?? 30)),
+                'working_days_input' => max(1, (int) ($employee->company?->working_days_per_month ?? 30)),
+                'present_days' => $presentDays,
                     'overtime_hours' => $overtimeHours,
 
                     'food_deduction' => array_key_exists('food_deduction', $payload) ? (float)$payload['food_deduction'] : null,
@@ -590,8 +590,10 @@ class PayrollController extends Controller
             $presentDays = isset($row['present_days']) ? (float) $row['present_days'] : 0;
             $overtimeHours = isset($row['overtime_hours']) ? (float) $row['overtime_hours'] : 0;
 
-            // Excel basis: working days = present days
-            $workingDaysForEmployee = max(1, (int) $presentDays);
+            // Earned Basic Pay must be based on company working days,
+            // not on present_days.
+            $workingDaysForEmployee = max(1, (int) ($company?->working_days_per_month ?? 30));
+
 
             $inputs = [
                 'employee_id' => (int) ($employee->id),
@@ -651,7 +653,10 @@ class PayrollController extends Controller
                 'net_salary' => $payrollData['net_salary'] ?? 0,
 
                 'wps_first_salary' => $payrollData['wps_first_transfer'] ?? 0,
-                'balance_salary' => $payrollData['wps_second_transfer'] ?? 0,
+'balance_salary' => $payrollData['wps_second_transfer'] ?? 0,
+
+                // Carry Forward Salary (pending WPS overpayment recovery from previous cycle)
+                'carry_forward_salary' => $payrollData['carry_forward_salary'] ?? ($payrollData['extra_salary_last_month'] ?? 0),
             ];
         }
 
@@ -1287,7 +1292,9 @@ class PayrollController extends Controller
         }
 
 
-        $dailyRate = $workingDays > 0 ? ($totalMonthly / $workingDays) : 0;
+        // Earned Basic Pay must scale only from basic salary (not total monthly/allowances)
+        // so that it matches PayrollService's attendanceRatio logic.
+        $dailyRate = $workingDays > 0 ? ($basicSalary / $workingDays) : 0;
         $daysWorkedAmount = $dailyRate * $presentDays;
 
         // Overtime calculation (dynamic from company rate if not provided)
@@ -1363,32 +1370,71 @@ class PayrollController extends Controller
         $wpsSecondTransfer = max(0, $netSalary - $wpsFirstTransfer);
 
 
+        // Extra Salary Logic (Balance Salary Negative Carry)
+        // Store payroll-generated negative balance as carry-forward in `extra_salary_carry_forwards`.
+
+        $prevMonth = \Carbon\Carbon::parse($payrollMonth)->subMonthNoOverflow()->format('Y-m');
+
+        // Amount carried forward from previous cycle.
+        // NOTE: for preview we must reliably show pending carry-forward.
+        // Instead of relying strictly on computed $prevMonth (which can mismatch
+        // due to payroll_month variations), we fetch all active carry rows.
+        $extraSalaryLastMonth = (float) (
+            \App\Models\ExtraSalaryCarryForward::where('employee_id', $employee->id)
+                ->where('status', 'active')
+                ->sum('carry_amount')
+        );
+
+        // Carry Forward Salary (WPS Overpayment Recovery)
+        // Net Salary is derived by subtracting regular deductions.
+        // Then we treat carry-forward recovery as a *real* additional deduction.
+        $carryForwardSalary = round($extraSalaryLastMonth, 2);
+        $totalDeductionsWithCarryForward = round($totalDeductions + $carryForwardSalary, 2);
+        $netSalaryAfterRecovery = round($grossSalary - $totalDeductionsWithCarryForward, 2);
+        $wpsSecondTransferAfterRecovery = round($netSalaryAfterRecovery - $wpsFirstTransfer, 2);
+
+        // If WPS First Transfer is more than Net Salary (before recovery), the difference is carried forward.
+        $extraSalaryPaidAfterRecovery = 0.0;
+        $extraSalaryPaidAfterRecovery = round(max(0, $wpsFirstTransfer - $netSalary), 2);
+
+            // Keep negative value logic for display (balance_salary)
+
+            // Persisted columns for UI/exports
+            // - extra_salary_last_month: amount recovered/applied from last month carry
+            // - extra_salary_paid: newly generated carry for next month
+            // Note: we are already returning these keys.
+
         return [
             'employee_id' => $employee->id,
             'company_id' => $company?->id,
             'currency_symbol' => $company?->currency_symbol ?? 'AED',
-            'basic_salary' => round($basicSalary, 2),
-            'total_monthly' => round($totalMonthly, 2),
+            'basic_salary' => $basicSalary,
+            'total_monthly' => $totalMonthly,
             'working_days' => $workingDays,
             'present_days' => $presentDays,
-            'daily_rate' => round($totalMonthly / 30, 2),
-            'days_worked_amount' => round($daysWorkedAmount, 2),
+            'daily_rate' => $totalMonthly / 30,
+            'days_worked_amount' => $daysWorkedAmount,
             'overtime_hours' => $overtimeHours,
-            'overtime_rate' => round($companyOvertimeRate, 2),
-            'overtime_amount' => round($overtimeAmount, 2),
-            'gross_salary' => round($grossSalary, 2),
-            'food_deduction' => round($foodDeduction, 2),
-            'visa_deduction' => round($visaDeduction, 2),
-            'insurance_deduction' => round($insuranceDeduction, 2),
+            'overtime_rate' => $companyOvertimeRate,
+            'overtime_amount' => $overtimeAmount,
+            'gross_salary' => $grossSalary,
+            'food_deduction' => $foodDeduction,
+            'visa_deduction' => $visaDeduction,
+            'insurance_deduction' => $insuranceDeduction,
 
             // advance deduction (month-wise)
-            'advance_deduction' => round($advanceDeduction, 2),
-            'other_deduction' => round($otherDeduction, 2),
+            'advance_deduction' => $advanceDeduction,
+            'other_deduction' => $otherDeduction,
 
-            'total_deductions' => round($totalDeductions, 2),
-            'net_salary' => round($netSalary, 2),
-            'wps_first_transfer' => round($wpsFirstTransfer, 2),
-            'wps_second_transfer' => round($wpsSecondTransfer, 2),
+            'carry_forward_salary' => $carryForwardSalary,
+            'total_deductions' => $totalDeductionsWithCarryForward,
+            'net_salary' => $netSalaryAfterRecovery,
+
+            'wps_first_transfer' => $wpsFirstTransfer,
+            'wps_second_transfer' => $wpsSecondTransferAfterRecovery,
+
+            'extra_salary_paid' => $extraSalaryPaidAfterRecovery,
+            'balance_salary' => $wpsSecondTransferAfterRecovery,
         ];
 
 

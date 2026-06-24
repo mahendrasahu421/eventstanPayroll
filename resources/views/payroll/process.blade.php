@@ -156,6 +156,18 @@
                                 </div>
 
                                 <div class="col-md-4">
+                                    <label class="form-label fw-semibold">Carry Forward Salary</label>
+                                    <div class="input-group">
+                                        <span class="input-group-text bg-light">AED</span>
+                                        <input type="number" id="carryForwardSalaryInput" name="carry_forward_salary"
+                                            class="form-control" value="{{ old('carry_forward_salary', 0) }}"
+                                            step="0.01" min="0" readonly>
+                                    </div>
+                                    <small class="text-muted mt-1 d-block" id="carryForwardSalaryHint">Auto</small>
+                                </div>
+
+
+                                <div class="col-md-4">
                                     <label class="form-label">Other Deductions</label>
                                     <div class="input-group">
                                         <span class="input-group-text bg-light">AED</span>
@@ -345,6 +357,16 @@
                                     <span class="fw-bold fs-2" style="color: #2B5797;" id="netSalary">AED 0</span>
                                 </div>
                             </div>
+
+                            {{-- Deductions row helper note about carry forward placement --}}
+                            {{-- Carry Forward Salary is handled as recovery deduction (deducts next payroll WPS shortage) --}}
+                            <div style="padding: 12px 15px; background: #f0f7ff; border-top: 1px solid #e9ecef;">
+                                <div class="d-flex justify-content-between">
+                                    <span class="text-muted">Carry Forward Salary (WPS Overpayment Recovery)</span>
+                                    <span class="fw-semibold" id="carryForwardSalary">AED 0.00</span>
+                                </div>
+                            </div>
+
 
                             {{-- Salary Split --}}
                             <div style="margin: 15px; background: #e8f0fe; border-radius: 10px; padding: 12px;">
@@ -563,6 +585,11 @@
                         setText('netSalary',               formatAED(d.net_salary));
                         setText('wpsFirstTransfer',        formatAED(d.wps_first_transfer));
                         setText('wpsSecondTransfer',       formatAED(d.wps_second_transfer));
+                        setText('carryForwardSalary',    formatAED(d.extra_salary_last_month ?? 0));
+
+                        // Persisted for logic/debug only (UI already displays it above)
+
+
 
                         // Company info from calculation
                         $('#empWorkingDays').text(d.working_days ?? '-');

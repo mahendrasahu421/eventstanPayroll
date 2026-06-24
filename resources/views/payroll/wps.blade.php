@@ -64,6 +64,7 @@
                             <th>Employee Name</th>
                             <th>WPS Number</th>
                             <th class="text-end">WPS First Salary</th>
+                            <th class="text-end">Extra Salary Last Month (Carry Forward)</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -72,10 +73,11 @@
                                 <td>{{ $row['employee_name'] }}</td>
                                 <td><code>{{ $row['wps_number'] }}</code></td>
                                 <td class="text-end"><strong>{{ number_format((float)($row['wps_first_salary'] ?? 0), 2) }}</strong></td>
+                                <td class="text-end">{{ number_format((float)($row['extra_salary_last_month'] ?? 0), 2) }}</td>
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="3" class="text-center py-4">No data for selected month.</td>
+                                <td colspan="4" class="text-center py-4">No data for selected month.</td>
                             </tr>
                         @endforelse
                     </tbody>

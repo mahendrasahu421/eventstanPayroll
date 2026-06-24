@@ -16,8 +16,9 @@ class PayrollRecord extends Model
         'basic_salary', 'housing_allowance', 'transport_allowance',
         'medical_allowance', 'other_allowance', 'overtime_amount', 'gross_salary',
         'food_deduction', 'visa_deduction', 'insurance_deduction',
-        'advance_deduction', 'other_deduction', 'total_deductions',
+        'advance_deduction', 'other_deduction', 'carry_forward_salary', 'total_deductions',
         'net_salary', 'wps_first_transfer', 'wps_second_transfer',
+        'extra_salary_last_month', 'extra_salary_paid',
         'status', 'remarks', 'processed_by', 'processed_at', 'approved_by', 'approved_at',
     ];
 
