@@ -30,6 +30,17 @@ class PayrollService
         return 30;
     }
 
+    private function inputNumber(array $inputs, array $keys, float $default = 0.0): float
+    {
+        foreach ($keys as $key) {
+            if (array_key_exists($key, $inputs) && $inputs[$key] !== null && $inputs[$key] !== '') {
+                return is_numeric($inputs[$key]) ? (float) $inputs[$key] : $default;
+            }
+        }
+
+        return $default;
+    }
+
 
     /**
      * Calculate payroll for a custom date range.
@@ -174,15 +185,20 @@ class PayrollService
         // Use fixed 30 days for earnings calculation as requested
         $attendanceRatio = $presentDays / 30;
 
-        $basicSalary        = round($salary->basic_salary * $attendanceRatio, 2);
-        $housingAllowance   = round($salary->housing_allowance * $attendanceRatio, 2);
-        $transportAllowance = round($salary->transport_allowance * $attendanceRatio, 2);
-        $medicalAllowance   = round($salary->medical_allowance * $attendanceRatio, 2);
-        $otherAllowance     = round($salary->other_allowance * $attendanceRatio, 2);
+        $baseBasicSalary = $this->inputNumber($inputs, ['basic_salary', 'basic_pay'], (float) $salary->basic_salary);
+        $baseIncrement = $this->inputNumber($inputs, ['increment_value', 'increment_amount'], (float) (
+            $salary->housing_allowance + $salary->transport_allowance + $salary->medical_allowance + $salary->other_allowance
+        ));
+
+        $basicSalary = round($baseBasicSalary * $attendanceRatio, 2);
+        $housingAllowance = 0.0;
+        $transportAllowance = 0.0;
+        $medicalAllowance = 0.0;
+        $otherAllowance = round($baseIncrement * $attendanceRatio, 2);
 
         $workingAttendanceRatio = $workingDays > 0 ? ($presentDays / $workingDays) : 1;
         $company = $employee->company;
-        $companyOvertimeRate = (float) ($company?->overtime_rate ?? 1.5);
+        $companyOvertimeRate = $this->inputNumber($inputs, ['overtime_rate', 'ot_rate'], (float) ($company?->overtime_rate ?? 1.5));
 
         // Overtime uses company overtime rate.
         // Derive hourly rate from total monthly.
@@ -234,8 +250,8 @@ class PayrollService
 
         $netSalary = max(0, $grossSalary - $totalDeductions);
 
-        $wpsFirstInput = $inputs['wps_first_transfer'] ?? null;
-        $wpsBaseFirst = $salary->wps_first_transfer_amount ?: 0;
+        $wpsFirstInput = $inputs['wps_first_transfer'] ?? ($inputs['wps_first_salary'] ?? null);
+        $wpsBaseFirst = $this->inputNumber($inputs, ['wps_first_transfer_amount'], (float) ($salary->wps_first_transfer_amount ?: 0));
 
         // WPS First Salary is FIXED and must not be reduced by deductions.
         // Rule: if present_days is 0 => WPS First Salary = 0.
@@ -264,8 +280,8 @@ class PayrollService
             'basic_salary'        => $basicSalary,
             'increment_amount'    => $incrementAmount,
             'total_monthly'       => $totalMonthly,
-            'daily_rate'          => round(($salary->basic_salary + $incrementAmount) / 30, 2),
-            'overtime_rate_per_hour' => (float) ($salary->overtime_rate_per_hour ?? 0),
+            'daily_rate'          => round(($baseBasicSalary + $baseIncrement) / 30, 2),
+            'overtime_rate_per_hour' => $companyOvertimeRate,
 
             'housing_allowance'   => $housingAllowance,
             'transport_allowance' => $transportAllowance,
@@ -336,7 +352,7 @@ class PayrollService
             }
 
             // ── Attendance ────────────────────────────────────────────────────
-$workingDays  = $this->resolveWorkingDaysFromCompany($employee);
+            $workingDays  = $this->resolveWorkingDaysFromCompany($employee);
             $presentDays  = isset($inputs['present_days']) && $inputs['present_days'] !== null
                 ? (float) $inputs['present_days']
                 : $workingDays;
@@ -354,17 +370,23 @@ $workingDays  = $this->resolveWorkingDaysFromCompany($employee);
 
 
             // ── Per-day rate ──────────────────────────────────────────────────
-            $dailyRate    = $salary->gross_salary / $workingDays;
+            $baseBasicSalary = $this->inputNumber($inputs, ['basic_salary', 'basic_pay'], (float) $salary->basic_salary);
+            $baseIncrement = $this->inputNumber($inputs, ['increment_value', 'increment_amount'], (float) (
+                $salary->housing_allowance + $salary->transport_allowance + $salary->medical_allowance + $salary->other_allowance
+            ));
+            $totalMonthlyBase = $baseBasicSalary + $baseIncrement;
+            $dailyRate = $workingDays > 0 ? $totalMonthlyBase / $workingDays : 0;
 
             // ── Earnings ──────────────────────────────────────────────────────
             $attendanceRatio = $workingDays > 0 ? ($presentDays / $workingDays) : 1;
 
-            $basicSalary        = round($salary->basic_salary        * $attendanceRatio, 2);
-            $housingAllowance   = round($salary->housing_allowance   * $attendanceRatio, 2);
-            $transportAllowance = round($salary->transport_allowance * $attendanceRatio, 2);
-            $medicalAllowance   = round($salary->medical_allowance   * $attendanceRatio, 2);
-            $otherAllowance     = round($salary->other_allowance     * $attendanceRatio, 2);
-            $overtimeAmount     = round($overtimeHrs * $salary->overtime_rate_per_hour, 2);
+            $basicSalary        = round($baseBasicSalary * $attendanceRatio, 2);
+            $housingAllowance   = 0.0;
+            $transportAllowance = 0.0;
+            $medicalAllowance   = 0.0;
+            $otherAllowance     = round($baseIncrement * $attendanceRatio, 2);
+            $overtimeRate       = $this->inputNumber($inputs, ['overtime_rate', 'ot_rate'], (float) $salary->overtime_rate_per_hour);
+            $overtimeAmount     = round($overtimeHrs * $overtimeRate, 2);
 
             $grossSalary = $basicSalary + $housingAllowance + $transportAllowance
                          + $medicalAllowance + $otherAllowance + $overtimeAmount;
@@ -408,8 +430,8 @@ $workingDays  = $this->resolveWorkingDaysFromCompany($employee);
             // ── Net & WPS ─────────────────────────────────────────────────────
             $netSalary = max(0, $grossSalary - $totalDeductions);
 
-            $wpsFirstInput = $inputs['wps_first_transfer'] ?? null;
-            $wpsBaseFirst  = $salary->wps_first_transfer_amount ?: 0;
+            $wpsFirstInput = $inputs['wps_first_transfer'] ?? ($inputs['wps_first_salary'] ?? null);
+            $wpsBaseFirst  = $this->inputNumber($inputs, ['wps_first_transfer_amount'], (float) ($salary->wps_first_transfer_amount ?: 0));
 
             // WPS First Salary is FIXED and must not be reduced by deductions.
             // Rule: if present_days is 0 => WPS First Salary = 0.

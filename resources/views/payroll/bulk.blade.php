@@ -89,7 +89,7 @@
                                         <th style="width: 40px">
                                             <input type="checkbox" id="selectAll">
                                         </th>
-                                        <th>Employee Code</th>
+                                        <th>Employee ID</th>
 
                                         <th>Employee Name</th>
                                         <th>WPS ID</th>
@@ -232,13 +232,36 @@
                         return;
                     }
 
-                    // Normalize and parse employee IDs from multiple possible Excel header spellings.
-                    // Excel can contain: 1, "1", "1.0", " 1 ", "ID: 12", etc.
+                    const rowValue = (row, keys, fallback = null) => {
+                        const normalized = {};
+                        Object.keys(row).forEach((key) => {
+                            normalized[String(key).toLowerCase().replace(/[_\s.]+/g, ' ').trim()] = row[key];
+                        });
+
+                        for (const key of keys) {
+                            const normalizedKey = String(key).toLowerCase().replace(/[_\s.]+/g, ' ').trim();
+                            if (Object.prototype.hasOwnProperty.call(normalized, normalizedKey)) {
+                                return normalized[normalizedKey];
+                            }
+                        }
+
+                        return fallback;
+                    };
+
+                    const rowNumber = (row, keys, fallback = 0) => {
+                        const value = rowValue(row, keys, fallback);
+                        const number = parseFloat(String(value ?? fallback).replace(/,/g, ''));
+                        return Number.isFinite(number) ? number : fallback;
+                    };
+
+                    // Excel "Employee ID" maps to employees.employee_code in the database.
                     const parsed = data.map((row) => {
-                        // Bulk Excel me column sirf yahi hai: Employee ID/Code, Employee Name,
-                        // No. of Present Days, OT Hours.
-                        // Apne requirement ke hisaab se Employee Code ko key bana rahe hain.
-                        const rawCode = row['Employee Code'] ?? row['employee_code'] ?? row['Employee ID'] ?? row['employee_id'] ?? null;
+                        const rawCode = rowValue(row, [
+                            'Employee ID',
+                            'Employee Code',
+                            'employee_id',
+                            'employee_code',
+                        ]);
 
                         let employeeCode = null;
                         if (rawCode !== null && rawCode !== undefined && String(rawCode).trim() !== '') {
@@ -248,17 +271,34 @@
                         return {
                             employee_code: employeeCode,
                             // UI me display ke liye
-                            employee_name: row['Employee Name'] ?? row['employee_name'] ?? '',
-                            present_days: parseInt(row['No. of Present Days'] ?? row['Present Days'] ?? row[
-                                'present_days'] ?? 0, 10) || 0,
-                            overtime_hours: parseFloat(row['OT Hours'] ?? row['Overtime Hours'] ?? row[
-                                'overtime_hours'] ?? 0) || 0,
+                            employee_name: rowValue(row, ['Employee Name', 'employee_name'], ''),
+                            present_days: rowNumber(row, ['No. of Present Days', 'Present Days', 'present_days'], 0),
+                            overtime_hours: rowNumber(row, ['OT Hours', 'Overtime Hours', 'overtime_hours'], 0),
+                            wps_id: rowValue(row, ['WPS ID', 'wps_id', 'wps personal number', 'wps_personal_number'], ''),
+                            company_name: rowValue(row, ['Company Name', 'company_name', 'company'], ''),
+                            company_id: rowValue(row, ['Company ID', 'Company Code', 'company_id', 'company_code'], ''),
+                            basic_pay: rowNumber(row, ['Basic Pay', 'basic_pay', 'basic_salary'], 0),
+                            increment_value: rowNumber(row, ['Increment Value', 'increment_value', 'increment_amount'], 0),
+                            total_basic_pay: rowNumber(row, ['Total Basic Pay', 'total_basic_pay'], 0),
+                            earned_basic_pay: rowNumber(row, ['Earned Basic Pay', 'earned_basic_pay'], 0),
+                            ot_rate: rowNumber(row, ['OT Rate', 'ot_rate', 'overtime_rate', 'overtime_rate_per_hour'], 0),
+                            ot_pay: rowNumber(row, ['OT Pay', 'ot_pay', 'overtime_amount'], 0),
+                            grand_total: rowNumber(row, ['Grand Total', 'grand_total', 'gross_salary'], 0),
+                            food_deduction: rowNumber(row, ['Food Deduction', 'food_deduction'], 0),
+                            visa_deduction: rowNumber(row, ['Visa Deduction', 'visa_deduction'], 0),
+                            insurance_deduction: rowNumber(row, ['Insurance Deduction', 'insurance_deduction'], 0),
+                            advance_payments: rowNumber(row, ['Advance Payments', 'Advance Payment', 'advance_payments', 'advance_payment'], 0),
+                            other_deductions: rowNumber(row, ['Other Deductions', 'Other Deduction', 'other_deductions', 'other_deduction'], 0),
+                            total_deductions: rowNumber(row, ['Total Deductions', 'total_deductions'], 0),
+                            net_salary: rowNumber(row, ['Net Salary', 'net_salary'], 0),
+                            wps_first_salary: rowNumber(row, ['WPS First Salary', 'wps_first_salary', 'wps_first_transfer'], 0),
+                            balance_salary: rowNumber(row, ['Balance Salary', 'balance_salary', 'wps_second_transfer'], 0),
                             selected: true,
                             _raw_employee_code: rawCode,
                         };
                     });
 
-                    // Keep only valid IDs (> 0) for preview calculation.
+                    // Keep only rows with an employee code for preview calculation.
                     payrollData = parsed.filter((r) => r.employee_code && String(r.employee_code).trim() !== '');
 
                     if (!payrollData || payrollData.length === 0) {
@@ -272,7 +312,7 @@
 
                         const debugMsg = rejected.length ? ` Detected (raw → parsed): ${rejected.join(', ')}` : '';
 
-                        showAlert(`No valid employees found. Check the "Employee Code" column values.${debugMsg}`,
+                        showAlert(`No valid employees found. Check the "Employee ID" column values.${debugMsg}`,
                             'warning');
                         renderTable();
                         return;
@@ -305,8 +345,28 @@
                         _token: $('meta[name="csrf-token"]').attr('content'),
                         employees: payrollData.map(r => ({
                             employee_code: r.employee_code,
+                            employee_name: r.employee_name,
+                            wps_id: r.wps_id,
+                            company_name: r.company_name,
+                            company_id: r.company_id,
                             present_days: r.present_days,
                             overtime_hours: r.overtime_hours,
+                            basic_pay: r.basic_pay,
+                            increment_value: r.increment_value,
+                            total_basic_pay: r.total_basic_pay,
+                            earned_basic_pay: r.earned_basic_pay,
+                            ot_rate: r.ot_rate,
+                            ot_pay: r.ot_pay,
+                            grand_total: r.grand_total,
+                            food_deduction: r.food_deduction,
+                            visa_deduction: r.visa_deduction,
+                            insurance_deduction: r.insurance_deduction,
+                            advance_payments: r.advance_payments,
+                            other_deductions: r.other_deductions,
+                            total_deductions: r.total_deductions,
+                            net_salary: r.net_salary,
+                            wps_first_salary: r.wps_first_salary,
+                            balance_salary: r.balance_salary,
                         })),
                         payroll_month: payrollMonth,
 
@@ -338,18 +398,25 @@
                             }
 
                             renderTable();
-                            $('#processAllBtn').prop('disabled', false);
-                            showAlert(`Loaded ${payrollData.length} valid employees from Excel`, 'success');
+                            const validRows = payrollData.filter(row => row.employee_id && !row.error).length;
+                            $('#processAllBtn').prop('disabled', validRows === 0);
+
+                            if (resp.failed_count && resp.failed_count > 0) {
+                                const firstErrors = (resp.failed || [])
+                                    .slice(0, 3)
+                                    .map(row => `${row.employee_code || row.employee || 'Row'}: ${row.reason}`)
+                                    .join('<br>');
+                                showAlert(`Preview loaded with ${resp.failed_count} issue(s).<br>${firstErrors}`, 'warning');
+                            } else {
+                                showAlert(`Loaded ${validRows} valid employees from Excel`, 'success');
+                            }
                         },
                         error: function(xhr) {
-                            showAlert('Preview calculation failed. Please check template columns.',
-                                'danger');
+                            const msg = xhr.responseJSON?.message || 'Preview calculation failed. Please check template columns.';
+                            showAlert(msg, 'danger');
                             renderTable();
                         }
                     });
-
-                    $('#processAllBtn').prop('disabled', false);
-                    showAlert(`Loaded ${payrollData.length} valid employees from Excel`, 'success');
                 }
 
                 function calculateNetSalary(item) {
@@ -387,13 +454,15 @@
 
                     payrollData.forEach((item, index) => {
                         const netSalary = calculateNetSalary(item);
+                        const rowError = item.error ? `<div class="text-danger small">${escapeHtml(item.error)}</div>` : '';
+                        const canSelect = item.employee_id && !item.error;
 
                         const row = `
-                <tr data-index="${index}" class="${item.selected ? '' : 'table-secondary'}">
+                <tr data-index="${index}" class="${item.selected && canSelect ? '' : 'table-secondary'}">
 
-                    <td><input type="checkbox" class="employee-checkbox" data-index="${index}" ${item.selected ? 'checked' : ''}></td>
+                    <td><input type="checkbox" class="employee-checkbox" data-index="${index}" ${item.selected && canSelect ? 'checked' : ''} ${canSelect ? '' : 'disabled'}></td>
                     <td>${editMode ? `<input type="text" class="form-control form-control-sm edit-input" data-field="employee_code" value="${escapeHtml(item.employee_code ?? '')}">` : escapeHtml(item.employee_code ?? '')}</td>
-                    <td>${renderEditableText(item.employee_name, 'employee_name')}</td>
+                    <td>${renderEditableText(item.employee_name, 'employee_name')}${rowError}</td>
 
                     <td>${editMode ? `<input type="text" class="form-control form-control-sm edit-input" data-field="wps_id" value="${escapeHtml(item.wps_id ?? '')}">` : escapeHtml(item.wps_id ?? '')}</td>
                     <td>${editMode ? `<input type="text" class="form-control form-control-sm edit-input" data-field="company_name" value="${escapeHtml(item.company_name ?? item.company_code ?? '')}">` : escapeHtml(item.company_name ?? item.company_code ?? '')}</td>
@@ -535,7 +604,7 @@
                 }
 
                 function updateSummary() {
-                    const selectedItems = payrollData.filter(item => item.selected);
+                    const selectedItems = payrollData.filter(item => item.selected && item.employee_id && !item.error);
                     $('#selectedCount').text(selectedItems.length);
 
                     let totalNet = 0;
@@ -571,7 +640,7 @@
 
                 $('#exportPreviewBtn').on('click', function() {
                     // Export everything shown in preview table
-                    const selectedEmployees = payrollData;
+                    const selectedEmployees = payrollData.filter(item => item.employee_id && !item.error);
 
                     if (selectedEmployees.length === 0) {
                         showAlert('No preview data to export', 'warning');
@@ -586,7 +655,7 @@
 
                     // Build payload using edited values from payrollData
                     // (UI fields may change in Edit Mode and we export those.)
-                    const employeesPayload = payrollData.map(r => ({
+                    const employeesPayload = selectedEmployees.map(r => ({
                         employee_code: r.employee_code,
                         present_days: r.present_days,
                         overtime_hours: r.ot_hours ?? r.overtime_hours,
@@ -652,7 +721,7 @@
                 });
 
                 $('#processAllBtn').on('click', function() {
-                    const selectedEmployees = payrollData.filter(item => item.selected);
+                    const selectedEmployees = payrollData.filter(item => item.selected && item.employee_id && !item.error);
 
                     if (selectedEmployees.length === 0) {
                         showAlert('Please select at least one employee to process', 'warning');
@@ -687,9 +756,11 @@
 
                         success: function(response) {
                             if (response.success) {
-                                const queued = response.queued_count ?? response.processed_count ?? 0;
+                                const queued = response.processed_count ?? response.queued_count ?? 0;
+                                const failed = response.failed_count ?? 0;
+                                const suffix = failed > 0 ? ` (${failed} failed)` : '';
                                 showAlert(
-                                    `Payroll queued for ${queued} employee(s). It will appear in history shortly.`,
+                                    `Payroll processed for ${queued} employee(s)${suffix}. It will appear in history shortly.`,
                                     'success');
                                 setTimeout(() => {
                                     window.location.href = "{{ route('payroll.history') }}";
@@ -719,8 +790,8 @@
                     if (s === '') return '';
                     return s.replace(/[&<>]/g, function(m) {
                         if (m === '&') return '&amp;';
-                        if (m === '<') return '<';
-                        if (m === '>') return '>';
+                        if (m === '<') return '&lt;';
+                        if (m === '>') return '&gt;';
                         return m;
                     });
                 }
