@@ -368,30 +368,42 @@
                     </tr>
                 </thead>
                 <tbody>
-                    <!-- Row 1 -->
                     <tr>
                         <td>Basic Salary</td>
                         <td class="text-right">{{ number_format($record->basic_salary, 2) }}</td>
                         <td>Food Deduction</td>
                         <td class="text-right">{{ number_format($record->food_deduction, 2) }}</td>
                     </tr>
-                   
-                   
-                    <!-- Row 5 -->
-                    <tr>
-                        <td>Other Allowance</td>
-                        <td class="text-right">{{ number_format($record->other_allowance, 2) }}</td>
-                        <td>Other Deduction</td>
-                        <td class="text-right">{{ number_format($record->other_deduction, 2) }}</td>
-                    </tr>
-                    <!-- Row 6 (Overtime) -->
                     <tr>
                         <td>Overtime <span class="badge-icon">{{ $record->overtime_hours ?? 0 }} hrs</span></td>
                         <td class="text-right">{{ number_format($record->overtime_amount, 2) }}</td>
-                        <td></td>
-                        <td class="text-right"></td>
+                        <td>Visa Deduction</td>
+                        <td class="text-right">{{ number_format($record->visa_deduction, 2) }}</td>
                     </tr>
-                    <!-- Totals Row -->
+                    <tr>
+                        <td class="empty-cell"></td>
+                        <td class="empty-cell"></td>
+                        <td>Insurance Deduction</td>
+                        <td class="text-right">{{ number_format($record->insurance_deduction, 2) }}</td>
+                    </tr>
+                    <tr>
+                        <td class="empty-cell"></td>
+                        <td class="empty-cell"></td>
+                        <td>Advance Recovery</td>
+                        <td class="text-right">{{ number_format($record->advance_deduction, 2) }}</td>
+                    </tr>
+                    <tr>
+                        <td class="empty-cell"></td>
+                        <td class="empty-cell"></td>
+                        <td>Outstanding Recovery</td>
+                        <td class="text-right">{{ number_format($record->extra_salary_last_month, 2) }}</td>
+                    </tr>
+                    <tr>
+                        <td class="empty-cell"></td>
+                        <td class="empty-cell"></td>
+                        <td>Other Deduction</td>
+                        <td class="text-right">{{ number_format($record->other_deduction, 2) }}</td>
+                    </tr>
                     <tr class="total-row">
                         <td><strong>Gross Salary</strong></td>
                         <td class="text-right"><strong>{{ number_format($record->gross_salary, 2) }}</strong></td>
@@ -400,6 +412,15 @@
                     </tr>
                 </tbody>
             </table>
+
+            @if((float) $record->carry_forward_salary > 0)
+                <div style="margin-top: 12px; padding: 10px 12px; background: #fff7ed; border: 1px solid #fed7aa;">
+                    <div style="display: flex; justify-content: space-between; font-weight: 600;">
+                        <span>New Outstanding for Next Payroll</span>
+                        <span>{{ number_format($record->carry_forward_salary, 2) }}</span>
+                    </div>
+                </div>
+            @endif
 
             <!-- Net Salary Box -->
             <div class="net-box">

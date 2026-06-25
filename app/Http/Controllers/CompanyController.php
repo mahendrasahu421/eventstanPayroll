@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Company;
 use App\Models\CompanyDocument;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Facades\Response;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
@@ -218,7 +219,9 @@ class CompanyController extends Controller
                 'id' => $doc->id,
                 'label' => $doc->label,
                 'expiry_date' => $doc->expiry_date ? $doc->expiry_date->format('d/m/y') : null,
-                'file_url' => $doc->file_path ? route('companies.documents.file', $doc) : null,
+                'file_url' => $doc->file_path
+                    ? URL::temporarySignedRoute('companies.documents.file', now()->addMinutes(30), $doc)
+                    : null,
                 'file_extension' => $doc->file_path ? strtolower(pathinfo($doc->file_path, PATHINFO_EXTENSION)) : null,
             ];
         });

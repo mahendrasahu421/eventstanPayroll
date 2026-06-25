@@ -17,11 +17,18 @@
                 </div>
             </div>
             <div class="d-flex gap-2">
-                <a href="{{ route('employees.import.form') }}" class="btn btn-outline-success">
-                    <i class="bi bi-upload me-1"></i> Import
-                </a>
-                <a href="{{ route('employees.create') }}" class="btn btn-primary">
-                    <i class="bi bi-person-plus me-1"></i> Add Employee
+                @can('employees.import')
+                    <a href="{{ route('employees.import.form') }}" class="btn btn-outline-success">
+                        <i class="bi bi-upload me-1"></i> Import
+                    </a>
+                @endcan
+                @can('employees.create')
+                    <a href="{{ route('employees.create') }}" class="btn btn-primary">
+                        <i class="bi bi-person-plus me-1"></i> Add Employee
+                    </a>
+                @endcan
+                <a href="{{ route('employees.exited.report') }}" class="btn btn-outline-danger">
+                    <i class="bi bi-person-dash me-1"></i> Exited Employees
                 </a>
             </div>
         </div>
@@ -59,22 +66,6 @@
                     </div>
 
                    
-
-                    <div class="col-md-3">
-                        <label class="form-label fw-semibold">Search</label>
-                        <input type="text" id="searchInput" class="form-control" placeholder="Search employee...">
-                    </div>
-
-
-                    <div class="col-md-2">
-                        <label class="form-label fw-semibold">Per Page</label>
-                        <select id="perPageFilter" class="form-select">
-                            <option value="10">10</option>
-                            <option value="25" selected>25</option>
-                            <option value="50">50</option>
-                            <option value="100">100</option>
-                        </select>
-                    </div>
 
                     <div class="col-md-2 d-flex align-items-end">
                         <button id="resetFilters" class="btn btn-outline-secondary w-100">
@@ -167,8 +158,6 @@
                             d.department = $('#departmentFilter').val();
                             d.status = $('#statusFilter').val();
                             d.company_id = $('#companyFilter').val();
-                            d.per_page = $('#perPageFilter').val();
-                            d.search = $('#searchInput').val();
                         },
                         error: function(xhr, error, thrown) {
                             console.log('Error:', error);
@@ -187,8 +176,8 @@
                         },
                         {
                             data: 'employee_details',
-                            name: 'employee_details',
-                            orderable: false,
+                            name: 'first_name',
+                            orderable: true,
                             searchable: false
                         },
                         {
@@ -238,11 +227,12 @@
                             previous: "Previous"
                         }
                     },
-                    pageLength: 10,
+                    pageLength: 25,
                     lengthMenu: [
                         [10, 25, 50, 100],
                         [10, 25, 50, 100]
-                    ]
+                    ],
+                    dom: '<"row align-items-center px-3 pt-3"<"col-md-6"l><"col-md-6"f>>rt<"d-flex flex-column flex-md-row justify-content-between align-items-center gap-2 p-3"ip>'
                 });
 
                 // Reload table when filters change
@@ -250,77 +240,81 @@
                     table.ajax.reload();
                 }
 
-                // Debounce search input
-                let searchTimeout;
-                $('#searchInput').on('keyup', function() {
-                    clearTimeout(searchTimeout);
-                    searchTimeout = setTimeout(() => {
-                        reloadTable();
-                    }, 500);
-                });
-
-                $('#departmentFilter, #statusFilter, #companyFilter, #perPageFilter').on('change', function() {
+                $('#departmentFilter, #statusFilter, #companyFilter').on('change', function() {
                     reloadTable();
                 });
 
 
                 $('#resetFilters').on('click', function() {
-                    $('#searchInput').val('');
                     $('#departmentFilter').val('');
                     $('#statusFilter').val('');
                     $('#companyFilter').val('');
-                    $('#perPageFilter').val('10');
-                    reloadTable();
+                    $('#departmentFilter, #statusFilter, #companyFilter').trigger('change.select2');
+                    table.search('').draw();
                 });
 
 
-                // Delete function
-                window.deleteEmployee = function(id, name) {
-                    Swal.fire({
-                        title: 'Are you sure?',
-                        text: `You want to delete employee "${name}"?`,
+                window.exitEmployee = async function(id, name) {
+                    const today = new Date().toISOString().slice(0, 10);
+                    const result = await Swal.fire({
+                        title: `Employee Exit: ${name}`,
+                        html: `
+                            <div class="text-start">
+                                <label class="form-label">Exit Date</label>
+                                <input id="exitDate" type="date" class="form-control mb-3" value="${today}">
+                                <label class="form-label">Exit Type</label>
+                                <select id="exitType" class="form-select mb-3">
+                                    <option value="resigned">Resigned</option>
+                                    <option value="terminated">Terminated</option>
+                                    <option value="contract_completed">Contract Completed</option>
+                                    <option value="absconded">Absconded</option>
+                                    <option value="retired">Retired</option>
+                                    <option value="other">Other</option>
+                                </select>
+                                <label class="form-label">Reason</label>
+                                <input id="exitReason" class="form-control mb-3" maxlength="255">
+                                <label class="form-label">Notes</label>
+                                <textarea id="exitNotes" class="form-control" rows="3"></textarea>
+                            </div>
+                        `,
                         icon: 'warning',
                         showCancelButton: true,
                         confirmButtonColor: '#d33',
-                        cancelButtonColor: '#3085d6',
-                        confirmButtonText: 'Yes, delete it!',
-                        cancelButtonText: 'Cancel'
-                    }).then((result) => {
-                        if (result.isConfirmed) {
-                            $.ajax({
-                                url: '/employees/' + id,
-                                type: 'DELETE',
-                                headers: {
-                                    'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content')
-                                },
-                                success: function(response) {
-                                    if (response.success) {
-                                        Swal.fire({
-                                            icon: 'success',
-                                            title: 'Deleted!',
-                                            text: response.message,
-                                            timer: 2000,
-                                            showConfirmButton: false
-                                        });
-                                        table.ajax.reload();
-                                    } else {
-                                        Swal.fire({
-                                            icon: 'error',
-                                            title: 'Error!',
-                                            text: response.message
-                                        });
-                                    }
-                                },
-                                error: function(xhr) {
-                                    var message = xhr.responseJSON?.message ||
-                                        'Could not delete employee';
-                                    Swal.fire({
-                                        icon: 'error',
-                                        title: 'Error!',
-                                        text: message
-                                    });
-                                }
-                            });
+                        confirmButtonText: 'Save Employee Exit',
+                        preConfirm: () => {
+                            const exitDate = document.getElementById('exitDate').value;
+                            const exitType = document.getElementById('exitType').value;
+                            const exitReason = document.getElementById('exitReason').value.trim();
+                            const exitNotes = document.getElementById('exitNotes').value.trim();
+
+                            if (!exitDate || !exitType || !exitReason) {
+                                Swal.showValidationMessage('Exit date, type and reason are required.');
+                                return false;
+                            }
+
+                            return { exit_date: exitDate, exit_type: exitType, exit_reason: exitReason, exit_notes: exitNotes };
+                        }
+                    });
+
+                    if (!result.isConfirmed) return;
+
+                    $.ajax({
+                        url: `/employees/${id}/exit`,
+                        type: 'PATCH',
+                        data: result.value,
+                        headers: {
+                            'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content')
+                        },
+                        success: function(response) {
+                            Swal.fire('Exit Recorded', response.message, 'success');
+                            table.ajax.reload();
+                        },
+                        error: function(xhr) {
+                            const errors = xhr.responseJSON?.errors;
+                            const message = errors
+                                ? Object.values(errors).flat().join(' ')
+                                : (xhr.responseJSON?.message || 'Could not record employee exit');
+                            Swal.fire('Error', message, 'error');
                         }
                     });
                 };

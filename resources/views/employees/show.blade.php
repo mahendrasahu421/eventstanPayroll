@@ -16,14 +16,39 @@
             </div>
         </div>
         <div class="d-flex gap-2">
-            <a href="{{ route('payroll.process') }}?employee_id={{ $employee->id }}" class="btn btn-primary">
-                <i class="bi bi-calculator me-1"></i> Process Payroll
-            </a>
-            <a href="{{ route('employees.edit', $employee) }}" class="btn btn-outline-primary">
-                <i class="bi bi-pencil me-1"></i> Edit Profile
-            </a>
+            @if($employee->status !== 'terminated')
+                @can('payroll.process')
+                    <a href="{{ route('payroll.process') }}?employee_id={{ $employee->id }}" class="btn btn-primary">
+                        <i class="bi bi-calculator me-1"></i> Process Payroll
+                    </a>
+                @endcan
+            @endif
+            @can('employees.update')
+                <a href="{{ route('employees.edit', $employee) }}" class="btn btn-outline-primary">
+                    <i class="bi bi-pencil me-1"></i> Edit Profile
+                </a>
+            @endcan
         </div>
     </div>
+
+    @if($employee->status === 'terminated')
+        <div class="alert alert-danger border-0 shadow-sm">
+            <div class="d-flex align-items-start gap-3">
+                <i class="bi bi-person-dash fs-3"></i>
+                <div>
+                    <div class="fw-bold">Employee Exited</div>
+                    <div>
+                        Exit Date: {{ $employee->resignation_date?->format('d/m/Y') ?? '-' }}
+                        · Type: {{ str($employee->exit_type)->replace('_', ' ')->title() }}
+                        · Reason: {{ $employee->exit_reason ?? '-' }}
+                    </div>
+                    @if($employee->exit_notes)
+                        <small>{{ $employee->exit_notes }}</small>
+                    @endif
+                </div>
+            </div>
+        </div>
+    @endif
 
     <div class="row g-4">
         {{-- Left Column - Profile & Quick Actions --}}
@@ -64,18 +89,26 @@
                 </div>
                 <div class="card-body">
                     <div class="d-grid gap-2">
-                        <a href="{{ route('payroll.process') }}?employee_id={{ $employee->id }}" class="btn btn-primary">
-                            <i class="bi bi-calculator me-2"></i>Process Payroll
-                        </a>
-                        <a href="{{ route('payroll.history') }}?employee={{ $employee->id }}" class="btn btn-outline-primary">
-                            <i class="bi bi-clock-history me-2"></i>View Payroll History
-                        </a>
-                        <a href="{{ route('advances.create') }}?employee_id={{ $employee->id }}" class="btn btn-outline-success">
-                            <i class="bi bi-cash-stack me-2"></i>Create Advance
-                        </a>
-                        <a href="{{ route('employees.edit', $employee) }}" class="btn btn-outline-secondary">
-                            <i class="bi bi-pencil-square me-2"></i>Edit Profile
-                        </a>
+                        @can('payroll.process')
+                            <a href="{{ route('payroll.process') }}?employee_id={{ $employee->id }}" class="btn btn-primary">
+                                <i class="bi bi-calculator me-2"></i>Process Payroll
+                            </a>
+                        @endcan
+                        @can('payroll.view')
+                            <a href="{{ route('payroll.history') }}?employee={{ $employee->id }}" class="btn btn-outline-primary">
+                                <i class="bi bi-clock-history me-2"></i>View Payroll History
+                            </a>
+                        @endcan
+                        @can('advances.create')
+                            <a href="{{ route('advances.create') }}?employee_id={{ $employee->id }}" class="btn btn-outline-success">
+                                <i class="bi bi-cash-stack me-2"></i>Create Advance
+                            </a>
+                        @endcan
+                        @can('employees.update')
+                            <a href="{{ route('employees.edit', $employee) }}" class="btn btn-outline-secondary">
+                                <i class="bi bi-pencil-square me-2"></i>Edit Profile
+                            </a>
+                        @endcan
                     </div>
                 </div>
             </div>
@@ -443,50 +476,46 @@
                         {{-- Documents Tab --}}
                         <div class="tab-pane fade show active" id="documents" role="tabpanel">
                             @if($employee->documents->count())
-                                <div class="table-responsive">
-                                    <table class="table table-hover">
-                                        <thead class="table-light">
-                                            <tr>
-                                                <th>Type</th>
-                                                <th>Document Number</th>
-                                                <th>Issue Date</th>
-                                                <th>Expiry Date</th>
-                                                <th>File</th>
-                                                <th>Status</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            @foreach($employee->documents as $doc)
-                                            <tr>
-                                                <td>
-                                                    <i class="bi bi-file-text me-2 text-primary"></i>
+                                <div class="employee-documents-row">
+                                    @foreach($employee->documents as $doc)
+                                        <div class="employee-document-item">
+                                            <div class="d-flex align-items-center justify-content-between gap-3 mb-3">
+                                                <div class="d-flex align-items-center">
+                                                    <i class="bi bi-file-text fs-4 me-2 text-primary"></i>
                                                     <strong>{{ ucfirst(str_replace('_', ' ', $doc->document_type)) }}</strong>
-                                                </td>
-                                                <td>{{ $doc->document_number ?? '-' }}</td>
-                                                <td>{{ $doc->issue_date?->format('d-m-Y') ?? '-' }}</td>
-                                                <td>{{ $doc->expiry_date?->format('d-m-Y') ?? '-' }}</td>
-                                                <td>
-                                                    @if($doc->file_path)
-                                                      <a href="{{ asset('storage/' . $doc->file_path) }}" target="_blank" class="btn btn-sm btn-outline-primary">
-    <i class="bi bi-download"></i> View
-</a>
-                                                    @else
-                                                        <span class="text-muted">No file</span>
-                                                    @endif
-                                                </td>
-                                                <td>
-                                                    @if($doc->isExpired())
-                                                        <span class="badge bg-danger">Expired</span>
-                                                    @elseif($doc->isExpiringSoon())
-                                                        <span class="badge bg-warning">Expiring Soon</span>
-                                                    @else
-                                                        <span class="badge bg-success">Valid</span>
-                                                    @endif
-                                                </td>
-                                            </tr>
-                                            @endforeach
-                                        </tbody>
-                                    </table>
+                                                </div>
+                                                @if($doc->isExpired())
+                                                    <span class="badge bg-danger">Expired</span>
+                                                @elseif($doc->isExpiringSoon())
+                                                    <span class="badge bg-warning text-dark">Expiring Soon</span>
+                                                @else
+                                                    <span class="badge bg-success">Valid</span>
+                                                @endif
+                                            </div>
+
+                                            <div class="small mb-2">
+                                                <span class="text-muted">Number:</span>
+                                                <span class="fw-semibold">{{ $doc->document_number ?? '-' }}</span>
+                                            </div>
+                                            <div class="small mb-2">
+                                                <span class="text-muted">Issue:</span>
+                                                <span>{{ $doc->issue_date?->format('d-m-Y') ?? '-' }}</span>
+                                            </div>
+                                            <div class="small mb-3">
+                                                <span class="text-muted">Expiry:</span>
+                                                <span>{{ $doc->expiry_date?->format('d-m-Y') ?? '-' }}</span>
+                                            </div>
+
+                                            @if($doc->file_path)
+                                                <a href="{{ asset('storage/' . $doc->file_path) }}"
+                                                    target="_blank" class="btn btn-sm btn-outline-primary">
+                                                    <i class="bi bi-eye me-1"></i> View
+                                                </a>
+                                            @else
+                                                <span class="small text-muted">No file uploaded</span>
+                                            @endif
+                                        </div>
+                                    @endforeach
                                 </div>
                             @else
                                 <div class="text-center py-5">
@@ -621,6 +650,24 @@
     .hover-shadow:hover {
         transform: translateY(-2px);
         transition: all 0.3s ease;
+    }
+
+    .employee-documents-row {
+        display: flex;
+        flex-wrap: nowrap;
+        gap: 1rem;
+        overflow-x: auto;
+        padding-bottom: 0.5rem;
+        scrollbar-width: thin;
+    }
+
+    .employee-document-item {
+        flex: 0 0 260px;
+        min-width: 260px;
+        padding: 1rem;
+        border: 1px solid #dee2e6;
+        border-radius: 8px;
+        background: #fff;
     }
 </style>
 @endsection

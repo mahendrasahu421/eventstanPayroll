@@ -5,7 +5,10 @@ namespace App\Http\Controllers;
 use App\Models\Vehicle;
 use App\Models\VehicleDocument;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use RuntimeException;
 
 class VehicleController extends Controller
 {
@@ -44,14 +47,19 @@ class VehicleController extends Controller
     {
         $this->authorize('create', Vehicle::class);
 
-        $vehicle = Vehicle::create($this->validatedData($request));
-        
-        if ($request->hasFile('registration_file')) {
-            $this->saveDocument($request, $vehicle, 'registration');
-        }
-        if ($request->hasFile('insurance_file')) {
-            $this->saveDocument($request, $vehicle, 'insurance');
-        }
+        $vehicle = DB::transaction(function () use ($request) {
+            $vehicle = Vehicle::create($this->validatedData($request));
+
+            if ($request->hasFile('registration_file')) {
+                $this->saveDocument($request, $vehicle, VehicleDocument::TYPE_REGISTRATION);
+            }
+            if ($request->hasFile('insurance_file')) {
+                $this->saveDocument($request, $vehicle, VehicleDocument::TYPE_INSURANCE);
+            }
+
+            return $vehicle;
+        });
+
         return redirect()->route('vehicles.index')->with('success', 'Vehicle created successfully.');
     }
 
@@ -79,14 +87,16 @@ class VehicleController extends Controller
     {
         $this->authorize('update', $vehicle);
 
-        $vehicle->update($this->validatedData($request, $vehicle));
-        
-        if ($request->hasFile('registration_file')) {
-            $this->saveDocument($request, $vehicle, 'registration');
-        }
-        if ($request->hasFile('insurance_file')) {
-            $this->saveDocument($request, $vehicle, 'insurance');
-        }
+        DB::transaction(function () use ($request, $vehicle) {
+            $vehicle->update($this->validatedData($request, $vehicle));
+
+            if ($request->hasFile('registration_file')) {
+                $this->saveDocument($request, $vehicle, VehicleDocument::TYPE_REGISTRATION);
+            }
+            if ($request->hasFile('insurance_file')) {
+                $this->saveDocument($request, $vehicle, VehicleDocument::TYPE_INSURANCE);
+            }
+        });
         
         return redirect()->route('vehicles.index')->with('success', 'Vehicle updated successfully.');
     }
@@ -104,6 +114,8 @@ class VehicleController extends Controller
 
     public function uploadDocument(Request $request, Vehicle $vehicle)
     {
+        $this->authorize('update', $vehicle);
+
         $documentType = $request->input('document_type');
         $fileInputName = $documentType . '_file';
         $expiryInputName = $documentType . '_expiry_date';
@@ -111,11 +123,13 @@ class VehicleController extends Controller
 
         $request->validate([
             'document_type' => 'required|in:' . VehicleDocument::TYPE_REGISTRATION . ',' . VehicleDocument::TYPE_INSURANCE,
-            $fileInputName => 'required|file|max:10240|mimes:pdf,jpg,jpeg,png,doc,docx,xls,xlsx,csv',
+            $fileInputName => 'required|file|max:2048|mimes:pdf,jpg,jpeg,png',
             $expiryInputName => 'nullable|date',
             $notesInputName => 'nullable|string|max:500',
         ], [
             $fileInputName.'.required' => 'The '.$documentType.' document is required.',
+            $fileInputName.'.mimes' => 'Only PDF, JPG, JPEG and PNG files are allowed.',
+            $fileInputName.'.max' => 'The file size must not exceed 2 MB.',
         ]);
 
         if ($request->hasFile($fileInputName)) {
@@ -139,8 +153,13 @@ class VehicleController extends Controller
             'permit_expiry_date' => 'nullable|date',
             'notes' => 'nullable|string',
             'is_active' => 'nullable|boolean',
-            'registration_file' => 'nullable|file|max:10240|mimes:pdf,jpg,jpeg,png,doc,docx,xls,xlsx,csv',
-            'insurance_file' => 'nullable|file|max:10240|mimes:pdf,jpg,jpeg,png,doc,docx,xls,xlsx,csv',
+            'registration_file' => 'nullable|file|max:2048|mimes:pdf,jpg,jpeg,png',
+            'insurance_file' => 'nullable|file|max:2048|mimes:pdf,jpg,jpeg,png',
+        ], [
+            'registration_file.mimes' => 'Only PDF, JPG, JPEG and PNG files are allowed.',
+            'registration_file.max' => 'The registration file size must not exceed 2 MB.',
+            'insurance_file.mimes' => 'Only PDF, JPG, JPEG and PNG files are allowed.',
+            'insurance_file.max' => 'The insurance file size must not exceed 2 MB.',
         ]);
 
         $data['is_active'] = $request->has('is_active');
@@ -159,24 +178,34 @@ class VehicleController extends Controller
 
         $file = $request->file($fileInputName);
         $originalName = $file->getClientOriginalName();
-        $extension = $file->getClientOriginalExtension();
+        $extension = strtolower($file->getClientOriginalExtension());
 
         $safeName = pathinfo($originalName, PATHINFO_FILENAME);
-        $safeName = Str::slug($safeName);
-        $storedName = $safeName . '-' . $vehicle->id . '-' . time() . '.' . $extension;
+        $safeName = Str::slug($safeName) ?: $documentType;
+        $storedName = $safeName . '-' . $vehicle->id . '-' . Str::uuid() . '.' . $extension;
 
         $storedPath = $file->storeAs(
-            'public/vehicle-documents/' . $vehicle->id,
-            $storedName
+            'vehicle-documents/' . $vehicle->id,
+            $storedName,
+            'public'
         );
 
-        VehicleDocument::create([
-            'vehicle_id' => $vehicle->id,
-            'document_type' => $documentType,
-            'file_path' => str_replace('public/', '', $storedPath),
-            'file_original_name' => $originalName,
-            'expiry_date' => $request->input($expiryInputName) ?? null,
-            'notes' => $request->input($notesInputName) ?? null,
-        ]);
+        if (!$storedPath || !Storage::disk('public')->exists($storedPath)) {
+            throw new RuntimeException('Vehicle document could not be stored. Please try again.');
+        }
+
+        try {
+            VehicleDocument::create([
+                'vehicle_id' => $vehicle->id,
+                'document_type' => $documentType,
+                'file_path' => $storedPath,
+                'file_original_name' => $originalName,
+                'expiry_date' => $request->input($expiryInputName) ?? null,
+                'notes' => $request->input($notesInputName) ?? null,
+            ]);
+        } catch (\Throwable $exception) {
+            Storage::disk('public')->delete($storedPath);
+            throw $exception;
+        }
     }
 }

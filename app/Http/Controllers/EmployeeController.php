@@ -28,7 +28,7 @@ class EmployeeController extends Controller
     public function ajaxEmployees(Request $request)
     {
         $query = Employee::with(['department', 'designation', 'salaryStructure', 'company'])
-            ->orderBy('created_at', 'desc');
+            ->where('status', '!=', 'terminated');
 
         // Apply department filter
         if ($request->has('department') && !blank($request->department)) {
@@ -46,6 +46,24 @@ class EmployeeController extends Controller
         }
 
         return DataTables::of($query)
+            ->order(function ($query) use ($request) {
+                $requestedColumn = (int) $request->input('order.0.column', 1);
+                $direction = strtolower((string) $request->input('order.0.dir', 'asc')) === 'desc'
+                    ? 'desc'
+                    : 'asc';
+
+                if ($requestedColumn === 1) {
+                    $query->orderBy('employees.first_name', $direction)
+                        ->orderBy('employees.last_name', $direction)
+                        ->orderBy('employees.employee_code', $direction);
+
+                    return;
+                }
+
+                $query->orderBy('employees.first_name')
+                    ->orderBy('employees.last_name')
+                    ->orderBy('employees.employee_code');
+            })
             ->addColumn('photo', function ($employee) {
                 if ($employee->photo) {
                     return '<img src="/storage/' . $employee->photo . '" class="rounded-circle" width="40" height="40" style="object-fit: cover;">';
@@ -86,31 +104,46 @@ class EmployeeController extends Controller
                 return $date->format('d-m-y');
             })
             ->addColumn('actions', function ($employee) {
-                return '
-                    <div class="btn-group btn-group-sm" role="group">
-                        <a href="' . route('employees.show', $employee->id) . '" class="btn btn-outline-primary" title="View">
-                            <i class="bi bi-eye"></i>
-                        </a>
-                        <a href="' . route('employees.edit', $employee->id) . '" class="btn btn-outline-warning" title="Edit">
-                            <i class="bi bi-pencil"></i>
-                        </a>
-                        <button type="button" class="btn btn-outline-danger" title="Delete" 
-                                onclick="deleteEmployee(' . $employee->id . ', \'' . addslashes($employee->full_name) . '\')">
-                            <i class="bi bi-trash"></i>
-                        </button>
-                    </div>
-                ';
+                $buttons = [
+                    '<a href="' . route('employees.show', $employee->id) . '" class="btn btn-outline-primary" title="View">
+                        <i class="bi bi-eye"></i>
+                    </a>',
+                ];
+
+                if (request()->user()?->can('employees.update')) {
+                    $buttons[] = '<a href="' . route('employees.edit', $employee->id) . '" class="btn btn-outline-warning" title="Edit">
+                        <i class="bi bi-pencil"></i>
+                    </a>';
+                }
+
+                if (request()->user()?->can('employees.exit')) {
+                    $buttons[] = '<button type="button" class="btn btn-outline-danger" title="Employee Exit"
+                        onclick="exitEmployee(' . $employee->id . ', \'' . addslashes($employee->full_name) . '\')">
+                        <i class="bi bi-person-dash"></i>
+                    </button>';
+                }
+
+                return '<div class="btn-group btn-group-sm" role="group">' . implode('', $buttons) . '</div>';
             })
             ->filter(function ($query) use ($request) {
-                // Apply search filter
-                if ($request->has('search') && !blank($request->search)) {
-                    $search = $request->search;
+                $search = trim((string) $request->input('search.value', ''));
+
+                if ($search !== '') {
                     $query->where(function ($q) use ($search) {
                         $q->where('first_name', 'like', "%{$search}%")
                             ->orWhere('last_name', 'like', "%{$search}%")
                             ->orWhere('employee_code', 'like', "%{$search}%")
                             ->orWhere('email', 'like', "%{$search}%")
-                            ->orWhere('phone', 'like', "%{$search}%");
+                            ->orWhere('phone', 'like', "%{$search}%")
+                            ->orWhereHas('department', function ($departmentQuery) use ($search) {
+                                $departmentQuery->where('name', 'like', "%{$search}%");
+                            })
+                            ->orWhereHas('designation', function ($designationQuery) use ($search) {
+                                $designationQuery->where('name', 'like', "%{$search}%");
+                            })
+                            ->orWhereHas('company', function ($companyQuery) use ($search) {
+                                $companyQuery->where('company_name', 'like', "%{$search}%");
+                            });
                     });
                 }
             })
@@ -444,23 +477,131 @@ class EmployeeController extends Controller
         return redirect()->route('employees.show', $employee)->with('success', 'Employee updated.');
     }
 
-    public function destroy(Employee $employee)
+    public function exitEmployee(Request $request, Employee $employee)
     {
-        try {
-            $employee->delete();
-            ActivityLog::record('deleted', "Employee {$employee->full_name} deleted", $employee);
+        $validated = $request->validate([
+            'exit_date' => [
+                'required',
+                'date',
+                'before_or_equal:today',
+                'after_or_equal:' . $employee->joining_date?->format('Y-m-d'),
+            ],
+            'exit_type' => 'required|in:resigned,terminated,contract_completed,absconded,retired,other',
+            'exit_reason' => 'required|string|max:255',
+            'exit_notes' => 'nullable|string|max:2000',
+        ]);
 
-            if (request()->ajax()) {
-                return response()->json(['success' => true, 'message' => 'Employee deleted successfully']);
-            }
-
-            return redirect()->route('employees.index')->with('success', 'Employee deleted.');
-        } catch (\Exception $e) {
-            if (request()->ajax()) {
-                return response()->json(['success' => false, 'message' => 'Error deleting employee'], 500);
-            }
-            return back()->with('error', 'Error deleting employee');
+        if ($employee->status === 'terminated') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Employee is already marked as exited.',
+            ], 422);
         }
+
+        $old = $employee->toArray();
+        $employee->update([
+            'status' => 'terminated',
+            'resignation_date' => $validated['exit_date'],
+            'exit_type' => $validated['exit_type'],
+            'exit_reason' => $validated['exit_reason'],
+            'exit_notes' => $validated['exit_notes'] ?? null,
+            'exited_by' => $request->user()->id,
+        ]);
+
+        $employee->salaryStructures()
+            ->where('is_active', true)
+            ->update([
+                'is_active' => false,
+                'effective_to' => $validated['exit_date'],
+            ]);
+
+        ActivityLog::record(
+            'employee_exit',
+            "Employee {$employee->full_name} marked as exited",
+            $employee,
+            $old,
+            $employee->fresh()->toArray()
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Employee exit recorded successfully. Historical data has been preserved.',
+        ]);
+    }
+
+    public function exitedEmployees(Request $request)
+    {
+        [$validated, $employees] = $this->exitedEmployeesQuery($request, true);
+        $companies = Company::where('is_active', true)->orderBy('company_name')->get();
+
+        return view('employees.exited-report', compact('employees', 'companies', 'validated'));
+    }
+
+    public function exportExitedEmployees(Request $request)
+    {
+        [, $employees] = $this->exitedEmployeesQuery($request, false);
+
+        return response()->streamDownload(function () use ($employees) {
+            $handle = fopen('php://output', 'w');
+            fputcsv($handle, [
+                'Employee Code', 'Employee Name', 'Company', 'Department',
+                'Designation', 'Joining Date', 'Exit Date', 'Exit Type',
+                'Exit Reason', 'Notes', 'Processed By',
+            ]);
+
+            foreach ($employees as $employee) {
+                fputcsv($handle, [
+                    $employee->employee_code,
+                    $employee->full_name,
+                    $employee->company?->company_name,
+                    $employee->department?->name,
+                    $employee->designation?->name,
+                    $employee->joining_date?->format('Y-m-d'),
+                    $employee->resignation_date?->format('Y-m-d'),
+                    str($employee->exit_type)->replace('_', ' ')->title(),
+                    $employee->exit_reason,
+                    $employee->exit_notes,
+                    $employee->exitedBy?->name,
+                ]);
+            }
+
+            fclose($handle);
+        }, 'exited-employees-' . now()->format('Y-m-d') . '.csv', [
+            'Content-Type' => 'text/csv',
+        ]);
+    }
+
+    private function exitedEmployeesQuery(Request $request, bool $paginate): array
+    {
+        $validated = $request->validate([
+            'company_id' => 'nullable|integer|exists:companies,id',
+            'exit_type' => 'nullable|in:resigned,terminated,contract_completed,absconded,retired,other',
+            'from_date' => 'nullable|date',
+            'to_date' => 'nullable|date|after_or_equal:from_date',
+            'search' => 'nullable|string|max:255',
+        ]);
+
+        $query = Employee::with(['company', 'department', 'designation', 'exitedBy'])
+            ->where('status', 'terminated')
+            ->when($validated['company_id'] ?? null, fn ($builder, $companyId) => $builder->where('company_id', $companyId))
+            ->when($validated['exit_type'] ?? null, fn ($builder, $type) => $builder->where('exit_type', $type))
+            ->when($validated['from_date'] ?? null, fn ($builder, $date) => $builder->whereDate('resignation_date', '>=', $date))
+            ->when($validated['to_date'] ?? null, fn ($builder, $date) => $builder->whereDate('resignation_date', '<=', $date))
+            ->when($validated['search'] ?? null, function ($builder, $search) {
+                $builder->where(function ($query) use ($search) {
+                    $query->where('employee_code', 'like', "%{$search}%")
+                        ->orWhere('first_name', 'like', "%{$search}%")
+                        ->orWhere('last_name', 'like', "%{$search}%")
+                        ->orWhere('exit_reason', 'like', "%{$search}%");
+                });
+            })
+            ->orderByDesc('resignation_date');
+
+        $employees = $paginate
+            ? $query->paginate(25)->withQueryString()
+            : $query->get();
+
+        return [$validated, $employees];
     }
 
     public function salarySetup(Employee $employee)

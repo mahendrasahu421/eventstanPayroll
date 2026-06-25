@@ -17,11 +17,6 @@
     <div class="card-body">
         <form id="documentFilters" class="row g-3">
             <div class="col-lg-3 col-md-6">
-                <label class="form-label">Search</label>
-                <input type="text" name="search" class="form-control" value="{{ request('search') }}" placeholder="Document, employee, code">
-            </div>
-
-            <div class="col-lg-3 col-md-6">
                 <label class="form-label">Department</label>
                 <select name="department_id" class="form-select">
                     <option value="">All departments</option>
@@ -117,9 +112,10 @@
 $(function () {
     const table = $('#employeeDocumentsTable').DataTable({
         processing: true,
-        searching: false,
+        searching: true,
         lengthChange: true,
         pageLength: 25,
+        lengthMenu: [10, 25, 50, 100],
         order: [[5, 'asc']],
         ajax: {
             url: @json(route('employee-documents')),

@@ -10,7 +10,7 @@
             Advances
         </h2>
         <div class="text-muted mt-1">
-            <strong>{{ $advances->total() }}</strong> records
+            <strong>{{ $advances->count() }}</strong> records
         </div>
     </div>
     <div class="col-md-6 text-end">
@@ -92,7 +92,7 @@
                             <td>{{ number_format((float)($advance->pending_amount ?? 0), 2) }}</td>
                             <td>
                                 @if($advance->receipt_path)
-                                    <a href="{{ route('advances.receipt', $advance) }}" target="_blank" class="btn btn-sm btn-outline-primary">
+                                    <a href="{{ URL::temporarySignedRoute('advances.receipt', now()->addMinutes(30), $advance) }}" target="_blank" class="btn btn-sm btn-outline-primary">
                                         <i class="bi bi-receipt"></i> View
                                     </a>
                                 @else
@@ -136,10 +136,6 @@
             </table>
         </div>
     </div>
-</div>
-
-<div class="mt-3">
-    {{ $advances->links() }}
 </div>
 
 @push('scripts')

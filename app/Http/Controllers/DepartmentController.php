@@ -140,9 +140,13 @@ class DepartmentController extends Controller
 
     public function updateStatus(Request $request, $id)
     {
+        $validated = $request->validate([
+            'is_active' => 'required|boolean',
+        ]);
+
         $department = Department::findOrFail($id);
         $department->update([
-            'is_active' => $request->is_active
+            'is_active' => $validated['is_active'],
         ]);
 
         return response()->json([

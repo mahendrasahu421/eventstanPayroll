@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -15,55 +16,82 @@
             justify-content: center;
             font-family: 'Segoe UI', sans-serif;
         }
+
         .login-card {
             background: #fff;
             border-radius: 16px;
-            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
             padding: 2.5rem;
             width: 100%;
             max-width: 420px;
         }
+
         .login-logo {
-            width: 60px; height: 60px;
+            width: 60px;
+            height: 60px;
             background: linear-gradient(135deg, #2B5797, #3a7bd5);
             border-radius: 14px;
-            display: flex; align-items: center; justify-content: center;
-            font-size: 1.8rem; color: #fff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.8rem;
+            color: #fff;
             margin: 0 auto 1rem;
         }
+
         .form-control:focus {
             border-color: #2B5797;
-            box-shadow: 0 0 0 .2rem rgba(43,87,151,.2);
+            box-shadow: 0 0 0 .2rem rgba(43, 87, 151, .2);
         }
+
         .btn-login {
             background: linear-gradient(135deg, #2B5797, #3a7bd5);
-            border: none; color: #fff;
+            border: none;
+            color: #fff;
             padding: .75rem;
-            font-size: 1rem; font-weight: 600;
+            font-size: 1rem;
+            font-weight: 600;
             border-radius: 8px;
             transition: opacity .2s;
         }
-        .btn-login:hover { opacity: .9; color: #fff; }
-        .input-group-text { background: #f8f9fa; border-right: none; }
-        .form-control { border-left: none; }
-        .form-control:not(:focus) { border-color: #dee2e6; }
+
+        .btn-login:hover {
+            opacity: .9;
+            color: #fff;
+        }
+
+        .input-group-text {
+            background: #f8f9fa;
+            border-right: none;
+        }
+
+        .form-control {
+            border-left: none;
+        }
+
+        .form-control:not(:focus) {
+            border-color: #dee2e6;
+        }
     </style>
 </head>
+
 <body>
     <div class="login-card">
-        <div class="login-logo"><i class="bi bi-cash-stack"></i></div>
-        <h4 class="text-center fw-bold mb-1">PayRoll Manager</h4>
+
+        <div class="text-center mb-3">
+            <img src="{{ asset('logo/logo.png') }}" width="80" alt="PayRoll Manager">
+        </div>
         <p class="text-center text-muted small mb-4">Sign in to your account</p>
 
-        @if($errors->any())
-        <div class="alert alert-danger py-2 small">
-            <i class="bi bi-exclamation-circle me-1"></i>
-            {{ $errors->first() }}
-        </div>
+        @if ($errors->any())
+            <div class="alert alert-danger py-2 small">
+                <i class="bi bi-exclamation-circle me-1"></i>
+                {{ $errors->first() }}
+            </div>
         @endif
 
-        @if(session('status'))
-        <div class="alert alert-success py-2 small">{{ session('status') }}</div>
+        @if (session('status'))
+            <div class="alert alert-success py-2 small">{{ session('status') }}</div>
         @endif
 
         <form method="POST" action="{{ route('login') }}">
@@ -74,7 +102,7 @@
                 <div class="input-group">
                     <span class="input-group-text"><i class="bi bi-envelope text-muted"></i></span>
                     <input type="email" name="email" class="form-control @error('email') is-invalid @enderror"
-                           placeholder="you@company.com" value="{{ old('email') }}" required autofocus>
+                        placeholder="you@company.com" value="{{ old('email') }}" required autofocus>
                 </div>
             </div>
 
@@ -83,10 +111,8 @@
                 <div class="input-group">
                     <span class="input-group-text"><i class="bi bi-lock text-muted"></i></span>
                     <input type="password" name="password" id="passwordField"
-                           class="form-control @error('password') is-invalid @enderror"
-                           placeholder="••••••••" required>
-                    <button type="button" class="btn btn-outline-secondary border-start-0"
-                            onclick="togglePassword()">
+                        class="form-control @error('password') is-invalid @enderror" placeholder="••••••••" required>
+                    <button type="button" class="btn btn-outline-secondary border-start-0" onclick="togglePassword()">
                         <i class="bi bi-eye" id="eyeIcon"></i>
                     </button>
                 </div>
@@ -114,7 +140,7 @@
     <script>
         function togglePassword() {
             const field = document.getElementById('passwordField');
-            const icon  = document.getElementById('eyeIcon');
+            const icon = document.getElementById('eyeIcon');
             if (field.type === 'password') {
                 field.type = 'text';
                 icon.className = 'bi bi-eye-slash';
@@ -125,4 +151,5 @@
         }
     </script>
 </body>
+
 </html>
