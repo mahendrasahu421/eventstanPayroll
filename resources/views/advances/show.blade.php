@@ -89,7 +89,7 @@
                 <li class="list-group-item">
                     <strong>Receipt:</strong>
                     @if($advance->receipt_path)
-                        <a href="{{ route('advances.receipt', $advance) }}" target="_blank" class="btn btn-sm btn-outline-primary ms-2">
+                        <a href="{{ URL::temporarySignedRoute('advances.receipt', now()->addMinutes(30), $advance) }}" target="_blank" class="btn btn-sm btn-outline-primary ms-2">
                             <i class="bi bi-receipt"></i> View Receipt
                         </a>
                     @else

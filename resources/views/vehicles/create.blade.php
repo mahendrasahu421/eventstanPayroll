@@ -14,7 +14,7 @@
 
 <div class="card">
     <div class="card-body">
-        <form method="POST" action="{{ $vehicle->exists ? route('vehicles.update', $vehicle) : route('vehicles.store') }}" enctype="multipart/form-data">
+        <form method="POST" action="{{ $vehicle->exists ? route('vehicles.update', $vehicle) : route('vehicles.store') }}" enctype="multipart/form-data" id="vehicleForm">
             @csrf
             @if($vehicle->exists)
                 @method('PUT')
@@ -56,16 +56,24 @@
 
                 <div class="col-md-6">
                     <label class="form-label fw-semibold">Upload Registration Document</label>
-                    <input type="file" name="registration_file" class="form-control @error('registration_file') is-invalid @enderror">
-                    @error('registration_file') <div class="invalid-feedback">{{ $message }}</div> @enderror
-                    <small class="form-text text-muted">Allowed types: pdf, jpg, png, doc, xls. Max size: 10MB.</small>
+                    <input type="file" name="registration_file" id="registrationFile"
+                        class="form-control vehicle-document-input @error('registration_file') is-invalid @enderror"
+                        accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png">
+                    <div class="invalid-feedback vehicle-file-error" id="registrationFileError">
+                        @error('registration_file'){{ $message }}@enderror
+                    </div>
+                    <small class="form-text text-muted">Allowed: PDF, JPG, JPEG, PNG. Max size: 2 MB.</small>
                 </div>
 
                 <div class="col-md-6">
                     <label class="form-label fw-semibold">Upload Insurance Document</label>
-                    <input type="file" name="insurance_file" class="form-control @error('insurance_file') is-invalid @enderror">
-                    @error('insurance_file') <div class="invalid-feedback">{{ $message }}</div> @enderror
-                    <small class="form-text text-muted">Allowed types: pdf, jpg, png, doc, xls. Max size: 10MB.</small>
+                    <input type="file" name="insurance_file" id="insuranceFile"
+                        class="form-control vehicle-document-input @error('insurance_file') is-invalid @enderror"
+                        accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png">
+                    <div class="invalid-feedback vehicle-file-error" id="insuranceFileError">
+                        @error('insurance_file'){{ $message }}@enderror
+                    </div>
+                    <small class="form-text text-muted">Allowed: PDF, JPG, JPEG, PNG. Max size: 2 MB.</small>
                 </div>
 
                 <div class="col-12">
@@ -112,7 +120,7 @@
                                         <tr>
                                             <td>
                                                 <div class="fw-semibold">{{ $doc->file_original_name ?? basename($doc->file_path) }}</div>
-                                                <a class="btn btn-outline-secondary btn-sm" target="_blank" href="{{ asset('storage/' . $doc->file_path) }}">
+                                                <a class="btn btn-outline-secondary btn-sm" target="_blank" href="{{ Storage::disk('public')->url($doc->file_path) }}">
                                                     View/Download
                                                 </a>
                                             </td>
@@ -149,7 +157,7 @@
                                         <tr>
                                             <td>
                                                 <div class="fw-semibold">{{ $doc->file_original_name ?? basename($doc->file_path) }}</div>
-                                                <a class="btn btn-outline-secondary btn-sm" target="_blank" href="{{ asset('storage/' . $doc->file_path) }}">
+                                                <a class="btn btn-outline-secondary btn-sm" target="_blank" href="{{ Storage::disk('public')->url($doc->file_path) }}">
                                                     View/Download
                                                 </a>
                                             </td>
@@ -169,4 +177,70 @@
         </form>
     </div>
 </div>
+
+@push('scripts')
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const form = document.getElementById('vehicleForm');
+    const allowedExtensions = ['pdf', 'jpg', 'jpeg', 'png'];
+    const allowedMimeTypes = ['application/pdf', 'image/jpeg', 'image/png'];
+    const maxFileSize = 2 * 1024 * 1024;
+
+    function validateVehicleFile(input) {
+        const errorElement = document.getElementById(
+            input.id === 'registrationFile' ? 'registrationFileError' : 'insuranceFileError'
+        );
+        const file = input.files && input.files[0];
+
+        input.classList.remove('is-invalid');
+        input.setCustomValidity('');
+        errorElement.textContent = '';
+
+        if (!file) {
+            return true;
+        }
+
+        const extension = file.name.includes('.')
+            ? file.name.split('.').pop().toLowerCase()
+            : '';
+        const hasValidExtension = allowedExtensions.includes(extension);
+        const hasValidMimeType = !file.type || allowedMimeTypes.includes(file.type);
+
+        let message = '';
+        if (!hasValidExtension || !hasValidMimeType) {
+            message = 'Only PDF, JPG, JPEG and PNG files are allowed.';
+        } else if (file.size > maxFileSize) {
+            message = 'The file size must not exceed 2 MB.';
+        }
+
+        if (message) {
+            input.classList.add('is-invalid');
+            input.setCustomValidity(message);
+            errorElement.textContent = message;
+            input.value = '';
+            return false;
+        }
+
+        return true;
+    }
+
+    document.querySelectorAll('.vehicle-document-input').forEach(function (input) {
+        input.addEventListener('change', function () {
+            validateVehicleFile(input);
+        });
+    });
+
+    form.addEventListener('submit', function (event) {
+        const filesAreValid = Array.from(
+            document.querySelectorAll('.vehicle-document-input')
+        ).every(validateVehicleFile);
+
+        if (!filesAreValid) {
+            event.preventDefault();
+            event.stopPropagation();
+        }
+    });
+});
+</script>
+@endpush
 @endsection

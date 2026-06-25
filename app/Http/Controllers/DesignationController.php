@@ -137,9 +137,13 @@ class DesignationController extends Controller
     // Update status via AJAX
     public function updateStatus(Request $request, $id)
     {
+        $validated = $request->validate([
+            'is_active' => 'required|boolean',
+        ]);
+
         $designation = Designation::findOrFail($id);
         $designation->update([
-            'is_active' => $request->is_active
+            'is_active' => $validated['is_active'],
         ]);
 
         return response()->json([

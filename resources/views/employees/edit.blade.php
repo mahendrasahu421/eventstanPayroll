@@ -253,7 +253,7 @@
                                 <label class="form-label fw-semibold">Basic Salary</label>
                                 <div class="input-group">
                                     <span class="input-group-text bg-light">AED</span>
-                                    <input type="number" name="basic_salary" step="0.01" class="form-control" 
+                                    <input type="number" name="basic_salary" class="form-control"
                                            value="{{ old('basic_salary', $employee->salaryStructure->basic_salary) }}" min="0">
                                 </div>
                             </div>
@@ -261,7 +261,7 @@
                                 <label class="form-label fw-semibold">Overtime Rate</label>
                                 <div class="input-group">
                                     <span class="input-group-text bg-light">AED/hr</span>
-                                    <input type="number" name="overtime_rate_per_hour" step="0.01" class="form-control" 
+                                    <input type="number" name="overtime_rate_per_hour" class="form-control"
                                            value="{{ old('overtime_rate_per_hour', $employee->salaryStructure->overtime_rate_per_hour) }}" min="0">
                                 </div>
                             </div>
@@ -269,7 +269,7 @@
                                 <label class="form-label fw-semibold">WPS First Transfer</label>
                                 <div class="input-group">
                                     <span class="input-group-text bg-light">AED</span>
-                                    <input type="number" name="wps_first_transfer_amount" step="0.01" class="form-control" 
+                                    <input type="number" name="wps_first_transfer_amount" class="form-control"
                                            value="{{ old('wps_first_transfer_amount', $employee->salaryStructure->wps_first_transfer_amount) }}" min="0">
                                 </div>
                             </div>

@@ -25,5 +25,9 @@ class ExtraSalaryCarryForward extends Model
     {
         return $this->belongsTo(Employee::class);
     }
-}
 
+    public function recoveries()
+    {
+        return $this->hasMany(ExtraSalaryCarryForwardRecovery::class);
+    }
+}

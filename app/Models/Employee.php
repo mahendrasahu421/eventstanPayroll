@@ -27,6 +27,10 @@ class Employee extends Model
         'joining_date',
         'confirmation_date',
         'resignation_date',
+        'exit_type',
+        'exit_reason',
+        'exit_notes',
+        'exited_by',
         'employment_type',
         'status',
         'bank_name',
@@ -78,6 +82,11 @@ class Employee extends Model
     public function designation()
     {
         return $this->belongsTo(Designation::class);
+    }
+
+    public function exitedBy()
+    {
+        return $this->belongsTo(User::class, 'exited_by');
     }
 
     public function salaryStructure()

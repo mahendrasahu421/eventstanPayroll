@@ -8,6 +8,7 @@ use App\Models\Department;
 use App\Models\Employee;
 use App\Models\EmployeeDocument;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Facades\Storage;
 
 class SettingsController extends Controller
@@ -52,7 +53,7 @@ class SettingsController extends Controller
             ->when($request->user_id, fn($q) => $q->where('user_id', $request->user_id))
             ->when($request->action, fn($q) => $q->where('action', $request->action))
             ->orderBy('created_at', 'desc')
-            ->paginate(50)->withQueryString();
+            ->get();
 
         return view('settings.activity-logs', compact('logs'));
     }
@@ -125,7 +126,9 @@ class SettingsController extends Controller
                         'issue_date' => $doc->issue_date?->format('d/m/y') ?? '-',
                         'expiry_date' => $doc->expiry_date?->format('d/m/y') ?? '-',
                         'status' => $doc->expiry_date ? ($doc->isExpired() ? 'Expired' : ($doc->isExpiringSoon() ? 'Expiring' : 'Valid')) : 'N/A',
-                        'file_url' => $doc->file_path ? route('employee-documents.view', $doc) : null,
+                        'file_url' => $doc->file_path
+                            ? URL::temporarySignedRoute('employee-documents.view', now()->addMinutes(30), $doc)
+                            : null,
                         'employee_url' => route('employees.show', $employee),
                     ];
                 });

@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Support\Facades\Route;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -19,6 +20,22 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
+        foreach ([
+            'id',
+            'user',
+            'role',
+            'company',
+            'document',
+            'department',
+            'designation',
+            'employee',
+            'vehicle',
+            'advance',
+            'record',
+            'recordId',
+            'carryForward',
+        ] as $parameter) {
+            Route::pattern($parameter, '[0-9]+');
+        }
     }
 }

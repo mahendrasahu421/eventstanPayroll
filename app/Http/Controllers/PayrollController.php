@@ -5,12 +5,156 @@ namespace App\Http\Controllers;
 use App\Models\Employee;
 use App\Models\Company;
 use App\Models\PayrollRecord;
+use App\Models\ActivityLog;
+use App\Models\ExtraSalaryCarryForward;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 class PayrollController extends Controller
 {
+    public function outstandingRegister(Request $request)
+    {
+        $companies = Company::where('is_active', true)->orderBy('company_name')->get();
+
+        return view('payroll.outstanding', compact('companies'));
+    }
+
+    public function outstandingData(Request $request)
+    {
+        $validated = $request->validate([
+            'company_id' => 'nullable|integer|exists:companies,id',
+            'search.value' => 'nullable|string|max:255',
+        ]);
+
+        $recoveredSubquery = 'COALESCE((
+            SELECT SUM(amount)
+            FROM extra_salary_carry_forward_recoveries
+            WHERE extra_salary_carry_forward_id = extra_salary_carry_forwards.id
+        ), 0)';
+
+        $query = ExtraSalaryCarryForward::query()
+            ->join('employees', 'employees.id', '=', 'extra_salary_carry_forwards.employee_id')
+            ->leftJoin('companies', 'companies.id', '=', 'employees.company_id')
+            ->whereNull('employees.deleted_at')
+            ->where('extra_salary_carry_forwards.carry_amount', '>', 0)
+            ->whereRaw("extra_salary_carry_forwards.carry_amount > {$recoveredSubquery}")
+            ->when($validated['company_id'] ?? null, function ($builder, $companyId) {
+                $builder->where('employees.company_id', $companyId);
+            })
+            ->select([
+                'extra_salary_carry_forwards.id',
+                'extra_salary_carry_forwards.source_payroll_month',
+                'extra_salary_carry_forwards.carry_amount',
+                'employees.employee_code',
+                'employees.first_name',
+                'employees.last_name',
+                'companies.company_name',
+            ])
+            ->selectRaw("{$recoveredSubquery} as recovered_total")
+            ->selectRaw("(extra_salary_carry_forwards.carry_amount - {$recoveredSubquery}) as outstanding_amount");
+
+        $search = trim((string) $request->input('search.value', ''));
+        if ($search !== '') {
+            $query->where(function ($builder) use ($search) {
+                $builder->where('employees.employee_code', 'like', "%{$search}%")
+                    ->orWhere('employees.first_name', 'like', "%{$search}%")
+                    ->orWhere('employees.last_name', 'like', "%{$search}%")
+                    ->orWhere('companies.company_name', 'like', "%{$search}%")
+                    ->orWhere('extra_salary_carry_forwards.source_payroll_month', 'like', "%{$search}%");
+            });
+        }
+
+        $totalOutstanding = round((float) (clone $query)->get()->sum('outstanding_amount'), 2);
+        $canUpdate = (bool) $request->user()?->can('outstanding.update');
+
+        return \Yajra\DataTables\Facades\DataTables::eloquent($query)
+            ->addColumn('employee', function ($row) {
+                return '<div class="fw-semibold">'.e(trim($row->first_name.' '.$row->last_name)).'</div>'
+                    .'<small class="text-muted">'.e($row->employee_code).'</small>';
+            })
+            ->editColumn('carry_amount', fn ($row) => (float) $row->carry_amount)
+            ->editColumn('recovered_total', fn ($row) => (float) $row->recovered_total)
+            ->editColumn('outstanding_amount', fn ($row) => (float) $row->outstanding_amount)
+            ->addColumn('status', fn () => '<span class="badge bg-warning text-dark">Pending</span>')
+            ->addColumn('action', function ($row) use ($canUpdate) {
+                if (!$canUpdate) {
+                    return '';
+                }
+
+                $name = e(trim($row->first_name.' '.$row->last_name));
+
+                return '<button type="button" class="btn btn-sm btn-outline-primary edit-outstanding"'
+                    .' data-id="'.$row->id.'"'
+                    .' data-name="'.$name.'"'
+                    .' data-amount="'.number_format((float) $row->outstanding_amount, 2, '.', '').'">'
+                    .'<i class="bi bi-pencil me-1"></i> Edit</button>';
+            })
+            ->orderColumn('employee', 'employees.first_name $1')
+            ->filter(fn () => null, true)
+            ->rawColumns(['employee', 'status', 'action'])
+            ->with(['totalOutstanding' => $totalOutstanding])
+            ->toJson();
+    }
+
+    public function updateOutstanding(Request $request, ExtraSalaryCarryForward $carryForward)
+    {
+        $validated = $request->validate([
+            'outstanding_amount' => 'required|numeric|min:0|max:99999999.99',
+            'adjustment_reason' => 'required|string|max:500',
+        ]);
+
+        $updatedCarry = DB::transaction(function () use ($request, $carryForward, $validated) {
+            $carry = ExtraSalaryCarryForward::query()
+                ->lockForUpdate()
+                ->findOrFail($carryForward->id);
+
+            $recoveredAmount = round((float) $carry->recoveries()->sum('amount'), 2);
+            $oldCarryAmount = round((float) $carry->carry_amount, 2);
+            $oldOutstanding = round(max(0, $oldCarryAmount - $recoveredAmount), 2);
+            $newOutstanding = round((float) $validated['outstanding_amount'], 2);
+            $newCarryAmount = round($recoveredAmount + $newOutstanding, 2);
+
+            $carry->update([
+                'carry_amount' => $newCarryAmount,
+                'recovered_amount' => min($recoveredAmount, $newCarryAmount),
+                'status' => $newOutstanding > 0 ? 'active' : 'recovered',
+            ]);
+
+            ActivityLog::record(
+                'outstanding_adjusted',
+                "Outstanding adjusted for {$carry->employee?->full_name}: AED {$oldOutstanding} to AED {$newOutstanding}. Reason: {$validated['adjustment_reason']}",
+                $carry,
+                [
+                    'carry_amount' => $oldCarryAmount,
+                    'recovered_amount' => $recoveredAmount,
+                    'outstanding_amount' => $oldOutstanding,
+                ],
+                [
+                    'carry_amount' => $newCarryAmount,
+                    'recovered_amount' => $recoveredAmount,
+                    'outstanding_amount' => $newOutstanding,
+                    'adjustment_reason' => $validated['adjustment_reason'],
+                    'adjusted_by' => $request->user()->id,
+                ]
+            );
+
+            return $carry->fresh();
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Outstanding salary updated. It will reflect in the next payroll calculation.',
+            'data' => [
+                'carry_amount' => (float) $updatedCarry->carry_amount,
+                'outstanding_amount' => round(
+                    max(0, (float) $updatedCarry->carry_amount - (float) $updatedCarry->recoveries()->sum('amount')),
+                    2
+                ),
+            ],
+        ]);
+    }
+
     /**
      * Export Bulk Preview (selected rows) as CSV.
      */
@@ -22,13 +166,17 @@ class PayrollController extends Controller
             'employees.*.employee_code' => 'required',
             'employees.*.present_days' => 'nullable|numeric|min:0|max:31',
             'employees.*.overtime_hours' => 'nullable|numeric|min:0',
+            'employees.*.ot_hours' => 'nullable|numeric|min:0',
+            'employees.*.employee_name' => 'nullable|string',
             'employees.*.food_deduction' => 'nullable|numeric|min:0',
             'employees.*.visa_deduction' => 'nullable|numeric|min:0',
             'employees.*.insurance_deduction' => 'nullable|numeric|min:0',
             'employees.*.advance_deduction' => 'nullable|numeric|min:0',
             'employees.*.advance_payments' => 'nullable|numeric|min:0',
+            'employees.*.carry_forward_recovery' => 'nullable|numeric|min:0',
             'employees.*.other_deduction' => 'nullable|numeric',
             'employees.*.other_deductions' => 'nullable|numeric',
+            'employees.*.wps_first_salary' => 'nullable|numeric|min:0',
         ]);
 
         $month = $validated['payroll_month'];
@@ -95,11 +243,17 @@ class PayrollController extends Controller
                     'visa_deduction' => array_key_exists('visa_deduction', $payload) ? (float) $payload['visa_deduction'] : null,
                     'insurance_deduction' => array_key_exists('insurance_deduction', $payload) ? (float) $payload['insurance_deduction'] : null,
                     'advance_deduction' => array_key_exists('advance_deduction', $payload) ? (float) $payload['advance_deduction'] : (array_key_exists('advance_payments', $payload) ? (float) $payload['advance_payments'] : null),
+                    'carry_forward_recovery' => array_key_exists('carry_forward_recovery', $payload)
+                        ? (float) $payload['carry_forward_recovery']
+                        : null,
                     'other_deduction' => array_key_exists('other_deduction', $payload) ? (float) $payload['other_deduction'] : (array_key_exists('other_deductions', $payload) ? (float) $payload['other_deductions'] : null),
-                    'wps_first_transfer' => null,
+                    'wps_first_transfer' => array_key_exists('wps_first_salary', $payload)
+                        ? (float) $payload['wps_first_salary']
+                        : null,
                 ];
 
-                $payrollData = $this->calculatePayrollData($inputs, $employee);
+                $payrollService = app(\App\Services\PayrollService::class);
+                $payrollData = $payrollService->calculateBreakdownPreview($employee, $month, $inputs);
 
                 $company = $employee->company;
 
@@ -345,7 +499,12 @@ class PayrollController extends Controller
                     'wps_first_transfer' => (float) ($validated['wps_first_transfer'] ?? ($employee->salaryStructure?->wps_first_transfer_amount ?? 0)),
                 ];
 
-                $payrollData = $this->calculatePayrollData($calcInput);
+                $payrollService = app(\App\Services\PayrollService::class);
+                $payrollData = $payrollService->calculateBreakdownPreview(
+                    $employee,
+                    $payrollMonth,
+                    $calcInput
+                );
                 $payrollData['payroll_month'] = $payrollMonth;
                 $payrollData['status'] = $targetStatus;
                 $payrollData['company_id'] = $company?->id;
@@ -462,62 +621,70 @@ class PayrollController extends Controller
 
     public function exportExcel(Request $request)
     {
-        $month = $request->query('month') ?: now()->format('Y-m');
+        $validated = $request->validate([
+            'month' => 'nullable|date_format:Y-m',
+            'status' => 'nullable|in:pending,draft,processed,approved,paid',
+            'company_id' => 'nullable|integer|exists:companies,id',
+            'search' => 'nullable|string|max:255',
+        ]);
 
-        $exporter = new \App\Exports\PayrollExport($month);
+        $month = $validated['month'] ?? now()->format('Y-m');
+        $status = $validated['status'] ?? null;
+        $companyId = isset($validated['company_id']) ? (int) $validated['company_id'] : null;
+        $search = isset($validated['search']) ? trim($validated['search']) : null;
+
+        $exportQuery = PayrollRecord::query()
+            ->where('payroll_month', $month)
+            ->when($companyId, function ($query) use ($companyId) {
+                $query->whereHas('employee', fn ($employeeQuery) => $employeeQuery->where('company_id', $companyId));
+            })
+            ->when($status && $status !== 'pending', fn ($query) => $query->where('status', $status))
+            ->when($search, function ($query) use ($search) {
+                $query->whereHas('employee', function ($employeeQuery) use ($search) {
+                    $employeeQuery->where('employee_code', 'like', "%{$search}%")
+                        ->orWhere('first_name', 'like', "%{$search}%")
+                        ->orWhere('last_name', 'like', "%{$search}%");
+                });
+            });
+
+        if ($status !== 'pending' && !$exportQuery->exists()) {
+            return redirect()
+                ->route('payroll.history', array_filter([
+                    'month' => $month,
+                    'status' => $status,
+                    'company_id' => $companyId,
+                ]))
+                ->with('warning', "No payroll records found for {$month}.");
+        }
+
+        $exporter = new \App\Exports\PayrollExport(
+            $month,
+            $status,
+            $companyId,
+            $search
+        );
 
         // maatwebsite/excel v3.x: Excel::download() is an instance method (no static make()).
         $excel = app(\Maatwebsite\Excel\Excel::class);
 
-        return $excel->download(
-            $exporter,
-            "payroll-report-{$month}.xlsx"
-        );
+        $suffix = collect([$status, $companyId ? "company-{$companyId}" : null])
+            ->filter()
+            ->implode('-');
+        $filename = "payroll-report-{$month}" . ($suffix ? "-{$suffix}" : '') . '.xlsx';
+
+        return $excel->download($exporter, $filename);
     }
 
 
     public function wpsReport(Request $request)
     {
-        $month = $request->query('month') ?: now()->format('Y-m');
-        $companyId = $request->query('company_id');
+        $validated = $request->validate([
+            'month' => 'nullable|date_format:Y-m',
+            'company_id' => 'nullable|integer|exists:companies,id',
+        ]);
 
-        $recordsQuery = PayrollRecord::with(['employee.company'])
-            ->where('payroll_month', $month)
-            ->whereIn('status', ['paid', 'processed', 'approved']);
-
-        if (!blank($companyId)) {
-            $recordsQuery->whereHas('employee', function ($q) use ($companyId) {
-                $q->where('company_id', $companyId);
-            });
-        }
-
-        $records = $recordsQuery->get();
-
-        $wpsData = [];
-        foreach ($records as $record) {
-            $employee = $record->employee;
-            if (! $employee) {
-                continue;
-            }
-
-            $wpsNumber = (string) ($employee->wps_personal_number ?? $employee->employee_code ?? '');
-            if ($wpsNumber === '') {
-                continue;
-            }
-
-            // Payroll calculation stores split values on PayrollRecord.
-            $wpsFirstSalary = (float) ($record->wps_first_transfer ?? 0);
-
-            $wpsData[] = [
-                'employee_name' => (string) ($employee->full_name ?? trim(($employee->first_name ?? '').' '.($employee->last_name ?? ''))),
-                'wps_number' => $wpsNumber,
-                'wps_first_salary' => $wpsFirstSalary,
-            ];
-        }
-
-        usort($wpsData, function ($a, $b) {
-            return strcmp((string) $a['wps_number'], (string) $b['wps_number']);
-        });
+        $month = $validated['month'] ?? null;
+        $companyId = isset($validated['company_id']) ? (int) $validated['company_id'] : null;
 
         $companies = Company::where('is_active', true)->orderBy('company_name')->get(['id', 'company_name', 'company_code']);
 
@@ -525,7 +692,93 @@ class PayrollController extends Controller
             'month' => $month,
             'companyId' => $companyId,
             'companies' => $companies,
-            'wpsData' => $wpsData,
+        ]);
+    }
+
+    public function wpsData(Request $request)
+    {
+        $validated = $request->validate([
+            'month' => 'nullable|date_format:Y-m',
+            'company_id' => 'nullable|integer|exists:companies,id',
+        ]);
+
+        $month = $validated['month'] ?? null;
+        $companyId = isset($validated['company_id']) ? (int) $validated['company_id'] : null;
+
+        $query = PayrollRecord::query()
+            ->join('employees', 'employees.id', '=', 'payroll_records.employee_id')
+            ->leftJoin('companies', 'companies.id', '=', 'employees.company_id')
+            ->whereIn('payroll_records.status', ['paid', 'processed', 'approved'])
+            ->whereNull('employees.deleted_at')
+            ->when($month, fn ($builder) => $builder->where('payroll_records.payroll_month', $month))
+            ->when($companyId, fn ($builder) => $builder->where('employees.company_id', $companyId))
+            ->select([
+                'payroll_records.id',
+                'payroll_records.payroll_month',
+                'payroll_records.wps_first_transfer',
+                'employees.first_name',
+                'employees.last_name',
+                'employees.employee_code',
+                'employees.wps_personal_number',
+                'companies.company_name',
+            ]);
+
+        return \Yajra\DataTables\Facades\DataTables::eloquent($query)
+            ->addColumn('employee_name', fn ($record) => trim(
+                (string) $record->first_name.' '.(string) $record->last_name
+            ))
+            ->addColumn('wps_number', fn ($record) => $record->wps_personal_number
+                ?: $record->employee_code)
+            ->editColumn('wps_first_transfer', fn ($record) => (float) ($record->wps_first_transfer ?? 0))
+            ->filterColumn('employee_name', function ($builder, $keyword) {
+                $builder->whereRaw(
+                    "CONCAT(COALESCE(employees.first_name, ''), ' ', COALESCE(employees.last_name, '')) LIKE ?",
+                    ["%{$keyword}%"]
+                );
+            })
+            ->filterColumn('wps_number', function ($builder, $keyword) {
+                $builder->where(function ($subQuery) use ($keyword) {
+                    $subQuery->where('employees.wps_personal_number', 'like', "%{$keyword}%")
+                        ->orWhere('employees.employee_code', 'like', "%{$keyword}%");
+                });
+            })
+            ->orderColumn('employee_name', function ($builder, $direction) {
+                $builder->orderBy('employees.first_name', $direction)
+                    ->orderBy('employees.last_name', $direction);
+            })
+            ->orderColumn('wps_number', 'employees.wps_personal_number $1')
+            ->toJson();
+    }
+
+    public function updateWpsSalary(
+        Request $request,
+        PayrollRecord $record,
+        \App\Services\PayrollService $payrollService
+    ) {
+        abort_unless($request->user()?->can('wps.update'), 403);
+
+        $validated = $request->validate([
+            'wps_first_salary' => 'required|numeric|min:0|max:99999999.99',
+        ]);
+
+        try {
+            $updatedRecord = $payrollService->updateWpsFirstSalary(
+                $record,
+                (float) $validated['wps_first_salary']
+            );
+        } catch (\DomainException $exception) {
+            return response()->json([
+                'message' => $exception->getMessage(),
+            ], 422);
+        }
+
+        return response()->json([
+            'message' => 'WPS First Salary updated successfully.',
+            'data' => [
+                'wps_first_salary' => (float) $updatedRecord->wps_first_transfer,
+                'wps_second_salary' => (float) $updatedRecord->wps_second_transfer,
+                'new_outstanding' => (float) $updatedRecord->extra_salary_paid,
+            ],
         ]);
     }
 
@@ -533,10 +786,20 @@ class PayrollController extends Controller
 
     public function exportWPS(Request $request)
     {
-        $month = $request->query('month') ?: now()->format('Y-m');
+        $validated = $request->validate([
+            'month' => 'nullable|date_format:Y-m',
+            'company_id' => 'nullable|integer|exists:companies,id',
+        ]);
 
-        $exporter = app(\App\Http\Controllers\WPSExportController::class);
-        return $exporter->exportWps($month);
+        $month = $validated['month'] ?? null;
+        $companyId = isset($validated['company_id']) ? (int) $validated['company_id'] : null;
+        $exporter = new \App\Exports\WPSReportExport($month, $companyId);
+        $excel = app(\Maatwebsite\Excel\Excel::class);
+
+        $period = $month ?: 'all-months';
+        $company = $companyId ? "-company-{$companyId}" : '';
+
+        return $excel->download($exporter, "wps-report-{$period}{$company}.xlsx");
     }
 
 
@@ -560,42 +823,61 @@ class PayrollController extends Controller
             'employees.*.insurance_deduction' => 'nullable|numeric|min:0',
             'employees.*.advance_deduction' => 'nullable|numeric|min:0',
             'employees.*.advance_payments' => 'nullable|numeric|min:0',
+            'employees.*.carry_forward_recovery' => 'nullable|numeric|min:0',
             'employees.*.other_deduction' => 'nullable|numeric',
             'employees.*.other_deductions' => 'nullable|numeric',
         ]);
 
-        $month = $validated['payroll_month'];
+        $month = $validated['payroll_month'] ?? $validated['month'] ?? now()->format('Y-m');
         $employeePayloads = $validated['employees'];
 
         // Optimization: Fetch all employees for this batch in one query to avoid N+1
 
-        $employeeCodes = array_column($employeePayloads, 'employee_code');
+        $employeeCodes = array_values(array_unique(array_filter(array_map(
+            fn (array $row) => trim((string) ($row['employee_code'] ?? '')),
+            $employeePayloads
+        ))));
         $employeesByCode = Employee::with(['company', 'salaryStructure'])
             ->whereIn('employee_code', $employeeCodes)
             ->get()
-            ->keyBy('employee_code');
+            ->keyBy(fn (Employee $employee) => strtoupper(trim((string) $employee->employee_code)));
 
 
         $rows = [];
+        $failed = [];
         foreach ($employeePayloads as $row) {
-            $employeeCode = (string) ($row['employee_code'] ?? '');
+            $employeeCode = trim((string) ($row['employee_code'] ?? ''));
 
-            $employee = $employeesByCode->get($employeeCode);
+            $employee = $employeesByCode->get(strtoupper($employeeCode));
 
             if (!$employee) {
+                $reason = 'Employee ID not found in employee_code';
+                $failed[] = [
+                    'employee_code' => $employeeCode,
+                    'reason' => $reason,
+                ];
+                $rows[] = [
+                    'employee_code' => $employeeCode,
+                    'employee_name' => (string) ($row['employee_name'] ?? ''),
+                    'present_days' => $row['present_days'] ?? 0,
+                    'ot_hours' => $row['overtime_hours'] ?? 0,
+                    'selected' => false,
+                    'error' => $reason,
+                ];
                 continue;
             }
-            $company = $employee->company;
+            try {
+                $company = $employee->company;
 
-            $presentDays = isset($row['present_days']) ? (float) $row['present_days'] : 0;
-            $overtimeHours = isset($row['overtime_hours']) ? (float) $row['overtime_hours'] : 0;
+                $presentDays = isset($row['present_days']) ? (float) $row['present_days'] : 0;
+                $overtimeHours = isset($row['overtime_hours']) ? (float) $row['overtime_hours'] : 0;
 
             // Earned Basic Pay must be based on company working days,
             // not on present_days.
-            $workingDaysForEmployee = max(1, (int) ($company?->working_days_per_month ?? 30));
+                $workingDaysForEmployee = max(1, (int) ($company?->working_days_per_month ?? 30));
 
 
-            $inputs = [
+                $inputs = [
                 'employee_id' => (int) ($employee->id),
 
                 'month' => $month,
@@ -610,16 +892,23 @@ class PayrollController extends Controller
                 'visa_deduction' => array_key_exists('visa_deduction', $row) ? (float) $row['visa_deduction'] : null,
                 'insurance_deduction' => array_key_exists('insurance_deduction', $row) ? (float) $row['insurance_deduction'] : null,
                 'advance_deduction' => array_key_exists('advance_deduction', $row) ? (float) $row['advance_deduction'] : (array_key_exists('advance_payments', $row) ? (float) $row['advance_payments'] : null),
+                'carry_forward_recovery' => array_key_exists('carry_forward_recovery', $row)
+                    ? (float) $row['carry_forward_recovery']
+                    : null,
                 'other_deduction' => array_key_exists('other_deduction', $row) ? (float) $row['other_deduction'] : (array_key_exists('other_deductions', $row) ? (float) $row['other_deductions'] : null),
-            ];
+                'wps_first_transfer' => array_key_exists('wps_first_salary', $row)
+                    ? (float) $row['wps_first_salary']
+                    : null,
+                ];
 
-            $payrollData = $this->calculatePayrollData($inputs, $employee);
+                $payrollService = app(\App\Services\PayrollService::class);
+                $payrollData = $payrollService->calculateBreakdownPreview($employee, $month, $inputs);
 
-            $rows[] = [
+                $rows[] = [
                 'employee_code' => (string) ($employee->employee_code ?? ''),
-                'employee_id' => $payrollData['employee_id'],
+                'employee_id' => (int) $employee->id,
 
-                'employee_name' => (string) ($employee->full_name),
+                'employee_name' => (string) ($row['employee_name'] ?? $employee->full_name),
 
                 'company_id' => (string) ($company?->company_code ?? ''),
                 'company_name' => $company?->company_name ?? '',
@@ -630,8 +919,8 @@ class PayrollController extends Controller
                 'currency_symbol' => $payrollData['currency_symbol'] ?? 'AED',
 
                 'basic_pay' => $payrollData['basic_salary'] ?? 0,
-                'increment_value' => 0,
-                'total_basic_pay' => $payrollData['basic_salary'] ?? 0,
+                'increment_value' => $payrollData['increment_amount'] ?? 0,
+                'total_basic_pay' => $payrollData['total_basic_pay'] ?? ($payrollData['basic_salary'] ?? 0),
 
                 'present_days' => $payrollData['present_days'] ?? 0,
                 'earned_basic_pay' => $payrollData['days_worked_amount'] ?? 0,
@@ -655,14 +944,36 @@ class PayrollController extends Controller
                 'wps_first_salary' => $payrollData['wps_first_transfer'] ?? 0,
 'balance_salary' => $payrollData['wps_second_transfer'] ?? 0,
 
-                // Carry Forward Salary (pending WPS overpayment recovery from previous cycle)
-                'carry_forward_salary' => $payrollData['carry_forward_salary'] ?? ($payrollData['extra_salary_last_month'] ?? 0),
-            ];
+                // Current month overpayment: WPS First Salary - Net Salary.
+                'carry_forward_salary' => $payrollData['carry_forward_salary'] ?? 0,
+                'carry_forward_recovery' => $payrollData['carry_forward_recovery']
+                    ?? ($payrollData['extra_salary_last_month'] ?? 0),
+                'opening_carry_forward_salary' => $payrollData['opening_carry_forward_salary'] ?? 0,
+                'remaining_carry_forward_salary' => $payrollData['remaining_carry_forward_salary'] ?? 0,
+                'closing_outstanding_salary' => $payrollData['closing_outstanding_salary'] ?? 0,
+                ];
+            } catch (\Throwable $e) {
+                $failed[] = [
+                    'employee_code' => $employeeCode,
+                    'reason' => $e->getMessage(),
+                ];
+                $rows[] = [
+                    'employee_code' => $employeeCode,
+                    'employee_id' => (int) $employee->id,
+                    'employee_name' => (string) $employee->full_name,
+                    'present_days' => $row['present_days'] ?? 0,
+                    'ot_hours' => $row['overtime_hours'] ?? 0,
+                    'selected' => false,
+                    'error' => $e->getMessage(),
+                ];
+            }
         }
 
         return response()->json([
             'success' => true,
             'rows' => $rows,
+            'failed_count' => count($failed),
+            'failed' => $failed,
         ]);
     }
 
@@ -680,13 +991,16 @@ class PayrollController extends Controller
 
             'employees.*.present_days' => 'nullable|numeric|min:0|max:31',
             'employees.*.overtime_hours' => 'nullable|numeric|min:0',
+            'employees.*.ot_hours' => 'nullable|numeric|min:0',
             'employees.*.food_deduction' => 'nullable|numeric|min:0',
             'employees.*.visa_deduction' => 'nullable|numeric|min:0',
             'employees.*.insurance_deduction' => 'nullable|numeric|min:0',
             'employees.*.advance_deduction' => 'nullable|numeric|min:0',
             'employees.*.advance_payments' => 'nullable|numeric|min:0',
+            'employees.*.carry_forward_recovery' => 'nullable|numeric|min:0',
             'employees.*.other_deduction' => 'nullable|numeric',
             'employees.*.other_deductions' => 'nullable|numeric',
+            'employees.*.wps_first_salary' => 'nullable|numeric|min:0',
         ]);
 
         $month = $validated['payroll_month'];
@@ -717,17 +1031,24 @@ class PayrollController extends Controller
                 // Job inputs: only overrides (service will compute rest)
                 $inputs = [
                     'present_days' => isset($row['present_days']) ? (float) $row['present_days'] : 0,
-                    'overtime_hours' => isset($row['overtime_hours']) ? (float) $row['overtime_hours'] : 0,
+                    'overtime_hours' => isset($row['overtime_hours'])
+                        ? (float) $row['overtime_hours']
+                        : (float) ($row['ot_hours'] ?? 0),
                     // PayrollService accepts these keys as overrides
                     'food_deduction' => array_key_exists('food_deduction', $row) ? (float) $row['food_deduction'] : null,
                     'visa_deduction' => array_key_exists('visa_deduction', $row) ? (float) $row['visa_deduction'] : null,
                     'insurance_deduction' => array_key_exists('insurance_deduction', $row) ? (float) $row['insurance_deduction'] : null,
                     'advance_deduction' => array_key_exists('advance_deduction', $row) ? (float) $row['advance_deduction'] : (array_key_exists('advance_payments', $row) ? (float) $row['advance_payments'] : null),
+                    'carry_forward_recovery' => array_key_exists('carry_forward_recovery', $row)
+                        ? (float) $row['carry_forward_recovery']
+                        : null,
                     'other_deduction' => array_key_exists('other_deduction', $row) ? (float) $row['other_deduction'] : (array_key_exists('other_deductions', $row) ? (float) $row['other_deductions'] : null),
 
                     // Optional: keep working_days semantics consistent with existing UI.
                     // PayrollService uses its own working-days resolver; we won't force it here.
-                    'wps_first_transfer' => null,
+                    'wps_first_transfer' => array_key_exists('wps_first_salary', $row)
+                        ? (float) $row['wps_first_salary']
+                        : null,
                 ];
 
                 \App\Jobs\ProcessSinglePayrollJob::dispatch($employeeId, $month, $inputs, 'paid');
@@ -818,11 +1139,9 @@ class PayrollController extends Controller
             });
         }
 
-        // Adjust record count for "All Status" or "On Vacation" (Pending)
+        // Default view shows actual payroll records for the selected month.
         if (empty($status)) {
-            $empQuery = Employee::where('status', 'active');
-            if ($companyId) $empQuery->where('company_id', $companyId);
-            $totalRecords = $empQuery->count();
+            $totalRecords = (clone $query)->count();
         } elseif ($status === 'pending') {
             $totalRecords = $this->calculateTotalOnVacationCount($statMonth, $companyId);
         } else {
@@ -937,6 +1256,8 @@ class PayrollController extends Controller
             } else {
                 $baseQuery->where('payroll_records.status', $status);
             }
+        } else {
+            $baseQuery->whereNotNull('payroll_records.id');
         }
 
         $recordsTotal = (clone $baseQuery)->count();
@@ -1050,7 +1371,7 @@ class PayrollController extends Controller
     /**
      * Returns defaults used by resources/views/payroll/process.blade.php
      */
-    public function employeeDefaults(int $id)
+    public function employeeDefaults(Request $request, int $id)
     {
         try {
             $employee = Employee::with([
@@ -1067,7 +1388,9 @@ class PayrollController extends Controller
 
         $salaryStructure = $employee->salaryStructure;
         $company = $employee->company;
-        $month = now()->format('Y-m');
+        $month = $request->validate([
+            'month' => 'nullable|date_format:Y-m',
+        ])['month'] ?? now()->format('Y-m');
 
         // ✅ advances table se installment-based advance deduction
         $advanceDeduction = 0.0;
@@ -1104,11 +1427,15 @@ class PayrollController extends Controller
             'success' => true,
             'data' => [
                 'food_deduction' => (float) ($salaryStructure?->food_deduction ?? 0),
-                'visa_deduction' => (float) $this->calculateVisaInstallmentDeduction($employee, $month),
+                'visa_deduction' => (float) ($salaryStructure?->visa_deduction ?? 0),
                 'insurance_deduction' => (float) ($salaryStructure?->insurance_deduction ?? 0),
                 'other_deduction' => $otherDeduction,
                 'advance_deduction' => $advanceDeduction, // ✅ advances table se
-                'wps_first_transfer' => (float) ($salaryStructure?->wps_first_transfer_amount ?? 0),
+                'wps_first_transfer' => (float) (
+                    $existingPayroll?->wps_first_transfer
+                    ?? $salaryStructure?->wps_first_transfer_amount
+                    ?? 0
+                ),
                 'present_days' => (int) ($existingPayroll?->present_days ?? 30),
                 'working_days_per_month' => (int) ($company?->working_days_per_month ?? 30),
                 'overtime_hours' => (float) ($existingPayroll?->overtime_hours ?? 0),
@@ -1214,7 +1541,14 @@ class PayrollController extends Controller
     public function previewBreakdown(Request $request)
     {
         try {
-            $data = $this->calculatePayrollData($request->all());
+            $employee = Employee::with(['salaryStructure', 'company', 'activeAdvances'])
+                ->findOrFail($request->input('employee_id'));
+            $payrollService = app(\App\Services\PayrollService::class);
+            $data = $payrollService->calculateBreakdownPreview(
+                $employee,
+                (string) $request->input('month'),
+                $request->all()
+            );
             return response()->json([
                 'success' => true,
                 'data' => $data
@@ -1237,6 +1571,9 @@ class PayrollController extends Controller
             'employee_id' => 'required|exists:employees,id',
             'month' => 'required|date_format:Y-m',
             'present_days' => 'required|numeric|min:0|max:31',
+            'advance_deduction' => 'nullable|numeric|min:0',
+            'carry_forward_recovery' => 'nullable|numeric|min:0',
+            'wps_first_transfer' => 'nullable|numeric|min:0',
             'save_status' => 'required|in:draft,paid'
         ]);
 
@@ -1568,6 +1905,118 @@ class PayrollController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Payroll record deleted successfully.'
+        ]);
+    }
+
+    /**
+     * Delete a complete payroll month and rollback its recovery side effects.
+     * This destructive bulk operation remains restricted to Super Admin.
+     */
+    public function destroyMonth(Request $request)
+    {
+        abort_unless(
+            $request->user()?->isSuperAdmin(),
+            403,
+            'Only Super Admin can delete a payroll month.'
+        );
+
+        $validated = $request->validate([
+            'month' => 'required|date_format:Y-m',
+        ]);
+        $month = $validated['month'];
+
+        $result = DB::transaction(function () use ($month) {
+            $records = PayrollRecord::withTrashed()
+                ->where('payroll_month', $month)
+                ->lockForUpdate()
+                ->get();
+
+            if ($records->isEmpty()) {
+                return ['deleted' => 0];
+            }
+
+            $employeeIds = $records->pluck('employee_id')->unique()->values();
+            $recordIds = $records->pluck('id')->all();
+
+            $hasLaterPayroll = PayrollRecord::query()
+                ->whereIn('employee_id', $employeeIds)
+                ->where('payroll_month', '>', $month)
+                ->exists();
+
+            if ($hasLaterPayroll) {
+                abort(422, 'Later payroll records exist. Delete the latest payroll month first.');
+            }
+
+            $advanceRecoveries = \App\Models\AdvanceRecovery::query()
+                ->whereIn('payroll_record_id', $recordIds)
+                ->lockForUpdate()
+                ->get();
+
+            foreach ($advanceRecoveries as $recovery) {
+                $advance = \App\Models\AdvancePayment::withTrashed()
+                    ->lockForUpdate()
+                    ->find($recovery->advance_payment_id);
+
+                if ($advance) {
+                    $advance->pending_amount = round(
+                        (float) $advance->pending_amount + (float) $recovery->amount,
+                        2
+                    );
+                    $advance->recovered_amount = round(max(
+                        0,
+                        (float) $advance->recovered_amount - (float) $recovery->amount
+                    ), 2);
+                    $advance->paid_installments = max(0, (int) $advance->paid_installments - 1);
+                    $advance->status = 'active';
+                    $advance->save();
+                }
+            }
+            \App\Models\AdvanceRecovery::whereIn('payroll_record_id', $recordIds)->delete();
+
+            $carryRecoveries = \App\Models\ExtraSalaryCarryForwardRecovery::query()
+                ->whereIn('payroll_record_id', $recordIds)
+                ->get();
+            $affectedCarryIds = $carryRecoveries
+                ->pluck('extra_salary_carry_forward_id')
+                ->unique()
+                ->values();
+            \App\Models\ExtraSalaryCarryForwardRecovery::whereIn('payroll_record_id', $recordIds)->delete();
+
+            foreach ($affectedCarryIds as $carryId) {
+                $carry = \App\Models\ExtraSalaryCarryForward::lockForUpdate()->find($carryId);
+                if (!$carry) {
+                    continue;
+                }
+
+                $recovered = round((float) $carry->recoveries()->sum('amount'), 2);
+                $latestRecoveryMonth = $carry->recoveries()->max('payroll_month');
+                $carry->update([
+                    'recovered_amount' => $recovered,
+                    'recovery_payroll_month' => $latestRecoveryMonth,
+                    'status' => $recovered >= (float) $carry->carry_amount
+                        ? 'recovered'
+                        : 'active',
+                ]);
+            }
+
+            \App\Models\ExtraSalaryCarryForward::query()
+                ->whereIn('employee_id', $employeeIds)
+                ->where('source_payroll_month', $month)
+                ->delete();
+
+            PayrollRecord::withTrashed()
+                ->whereIn('id', $recordIds)
+                ->forceDelete();
+
+            return ['deleted' => count($recordIds)];
+        });
+
+        return response()->json([
+            'success' => true,
+            'deleted_count' => $result['deleted'],
+            'message' => $result['deleted'] > 0
+                ? "Deleted {$result['deleted']} payroll record(s) for {$month}."
+                : "No payroll records found for {$month}.",
         ]);
     }
 }

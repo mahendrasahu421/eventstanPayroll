@@ -71,19 +71,6 @@
                     </div>
                 </div>
 
-                <div class="col-md-2">
-                    <label class="form-label fw-semibold">Per Page</label>
-                    <div class="input-group">
-                        <span class="input-group-text bg-light"><i class="bi bi-list-ol"></i></span>
-                        <select name="per_page" class="form-select">
-                            <option value="10" {{ request('per_page') == '10' ? 'selected' : '' }}>10</option>
-                            <option value="25" {{ request('per_page', '25') == '25' ? 'selected' : ( !request('per_page') ? 'selected' : '' ) }}>25</option>
-                            <option value="50" {{ request('per_page') == '50' ? 'selected' : '' }}>50</option>
-                            <option value="100" {{ request('per_page') == '100' ? 'selected' : '' }}>100</option>
-                        </select>
-                    </div>
-                </div>
-
                 <div class="col-md-3 d-flex align-items-end">
                     <div class="d-flex gap-2 w-100">
                         <button type="submit" class="btn btn-primary flex-grow-1">
@@ -155,6 +142,11 @@
             </div>
         </div>
     </div>
+    <div class="alert alert-info d-none mb-4" id="noPayrollRecordsMessage" role="alert">
+        <i class="bi bi-info-circle-fill me-2"></i>
+        <span>No payroll records found for the selected month.</span>
+    </div>
+
     {{-- Payroll Records Table --}}
     <div class="card border-0 shadow-sm">
         <div class="card-header bg-transparent border-0 pt-3 d-flex justify-content-between align-items-center">
@@ -162,18 +154,27 @@
                 <i class="bi bi-list-check me-2 text-primary"></i>Payroll Records
                 <span class="badge bg-primary ms-2" id="recordsCountBadge">0 Records</span>
             </h6>
-            <div class="dropdown">
-                <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown">
-                    <i class="bi bi-download me-1"></i> Export
-                </button>
-                <ul class="dropdown-menu dropdown-menu-end">
-                   
-                    <li>
-                        <a class="dropdown-item" href="{{ route('payroll.export.excel', ['month' => request('month')]) }}">
-                            <i class="bi bi-file-excel me-2"></i>Export as Excel
-                        </a>
-                    </li>
-                </ul>
+            <div class="d-flex gap-2">
+                @if(auth()->user()?->isSuperAdmin())
+                    <button type="button" class="btn btn-sm btn-outline-danger" id="deletePayrollMonthBtn">
+                        <i class="bi bi-trash me-1"></i> Delete Month
+                    </button>
+                @endif
+                @can('reports.export')
+                    <div class="dropdown">
+                        <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown">
+                            <i class="bi bi-download me-1"></i> Export
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end">
+                            <li>
+                                <a class="dropdown-item" id="exportFilteredExcel"
+                                    href="{{ route('payroll.export.excel') }}">
+                                    <i class="bi bi-file-excel me-2"></i>Export as Excel
+                                </a>
+                            </li>
+                        </ul>
+                    </div>
+                @endcan
             </div>
         </div>
 
@@ -249,6 +250,10 @@
 @push('scripts')
 <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 <script>
+    const canProcessPayroll = @json(auth()->user()->can('payroll.process'));
+    const canUpdatePayroll = @json(auth()->user()->can('payroll.update'));
+    const canDeletePayroll = @json(auth()->user()->can('payroll.delete'));
+
     function updateStatus(id, status) {
         let title = status === 'paid' ? 'Mark as Paid' : 'Mark as Draft';
         let text = status === 'paid' ? 'This will mark the payroll as paid and finalize it.' : 'This will change the status back to draft.';
@@ -349,13 +354,15 @@
     $(document).ready(function () {
         if (!($.fn.DataTable && $('#payrollTable').length)) return;
 
+        const filterForm = $('.card.border-0.shadow-sm.mb-4 form');
         const table = $('#payrollTable').DataTable({
             processing: true,
             serverSide: true,
             searching: true,
             ordering: true,
-            pageLength: 10,
-            lengthChange: false,
+            pageLength: 25,
+            lengthMenu: [10, 25, 50, 100],
+            lengthChange: true,
             info: true,
             dom: "<'row px-3 pt-3'<'col-sm-12 col-md-6'l><'col-sm-12 col-md-6'f>>" +
                  "<'row'<'col-sm-12'tr>>" +
@@ -368,21 +375,16 @@
                     const month = form.find('input[name="month"]').val();
                     const status = form.find('select[name="status"]').val();
                     const companyId = form.find('select[name="company_id"]').val();
-                    const perPage = form.find('select[name="per_page"]').val();
                     d.month = month;
                     d.status = status;
                     d.company_id = companyId;
-                    // DataTables uses `length` for page size. Always set it from UI per_page.
-                    if (perPage) {
-                        d.length = parseInt(perPage, 10);
-                    } else if (d.length == null) {
-                        d.length = 10;
-                    }
                 }
             },
             language: {
                 search: "Search:",
-                searchPlaceholder: "Type to filter..."
+                searchPlaceholder: "Type to filter...",
+                emptyTable: "No payroll records found for the selected month.",
+                zeroRecords: "No matching payroll records found."
             },
             columnDefs: [
                 { orderable: false, targets: [0, 8] },
@@ -485,6 +487,8 @@
                     render: function (id, type, row) {
                         const status = row.status;
                         if (status === 'pending') {
+                            if (!canProcessPayroll) return '';
+
                             return `
                                 <div class="btn-group btn-group-sm">
                                     <a href="{{ route('payroll.process') }}" class="btn btn-outline-primary" title="Process Now">
@@ -496,19 +500,27 @@
                         const slipUrl = '{{ route('payroll.slip', ':id') }}'.replace(':id', id);
 
                         let statusBtn = '';
-                        if (status !== 'paid') {
-                            statusBtn = `
-                                <button type="button" class="btn btn-outline-success" title="Mark as Paid" onclick="updateStatus(${id}, 'paid')">
-                                    <i class="bi bi-check-circle"></i>
-                                </button>
-                            `;
-                        } else {
-                            statusBtn = `
-                                <button type="button" class="btn btn-outline-warning" title="Mark as Draft" onclick="updateStatus(${id}, 'draft')">
-                                    <i class="bi bi-arrow-counterclockwise"></i>
-                                </button>
-                            `;
+                        if (canUpdatePayroll) {
+                            if (status !== 'paid') {
+                                statusBtn = `
+                                    <button type="button" class="btn btn-outline-success" title="Mark as Paid" onclick="updateStatus(${id}, 'paid')">
+                                        <i class="bi bi-check-circle"></i>
+                                    </button>
+                                `;
+                            } else {
+                                statusBtn = `
+                                    <button type="button" class="btn btn-outline-warning" title="Mark as Draft" onclick="updateStatus(${id}, 'draft')">
+                                        <i class="bi bi-arrow-counterclockwise"></i>
+                                    </button>
+                                `;
+                            }
                         }
+
+                        const deleteBtn = canDeletePayroll
+                            ? `<button type="button" class="btn btn-outline-danger" title="Delete" onclick="deleteRecord(${id})">
+                                    <i class="bi bi-trash"></i>
+                               </button>`
+                            : '';
 
                         return `
                             <div class="btn-group btn-group-sm" role="group">
@@ -516,9 +528,7 @@
                                     <i class="bi bi-file-earmark-pdf"></i>
                                 </a>
                                 ${statusBtn}
-                                <button type="button" class="btn btn-outline-danger" title="Delete" onclick="deleteRecord(${id})">
-                                    <i class="bi bi-trash"></i>
-                                </button>
+                                ${deleteBtn}
                             </div>
                         `;
                     }
@@ -538,18 +548,100 @@
                         $('#statTotalOnVacation').text(info.stats.totalOnVacation.toLocaleString());
                     }
                     $('#recordsCountBadge').text((filtered === total ? total : filtered) + ' Records');
+
+                    const selectedMonth = filterForm.find('input[name="month"]').val();
+                    const selectedStatus = filterForm.find('select[name="status"]').val();
+                    const noMonthPayroll = total === 0 && selectedStatus !== 'pending';
+
+                    $('#noPayrollRecordsMessage')
+                        .toggleClass('d-none', !noMonthPayroll)
+                        .find('span')
+                        .text(`No payroll records found for ${selectedMonth || 'the selected month'}.`);
+                    $('#exportFilteredExcel')
+                        .toggleClass('disabled', noMonthPayroll)
+                        .attr('aria-disabled', noMonthPayroll ? 'true' : 'false');
                 }
             }
         });
 
-        const filterForm = $('.card.border-0.shadow-sm.mb-4 form');
         filterForm.on('submit', function (e) {
             e.preventDefault();
             table.ajax.reload();
         });
 
-        filterForm.find('select[name="per_page"]').on('change', function() {
-            table.page.len($(this).val()).draw();
+        $('#exportFilteredExcel').on('click', function (e) {
+            e.preventDefault();
+
+            if ($(this).hasClass('disabled')) {
+                return;
+            }
+
+            const params = new URLSearchParams();
+            const month = filterForm.find('input[name="month"]').val();
+            const status = filterForm.find('select[name="status"]').val();
+            const companyId = filterForm.find('select[name="company_id"]').val();
+            const search = table.search();
+
+            if (month) params.set('month', month);
+            if (status) params.set('status', status);
+            if (companyId) params.set('company_id', companyId);
+            if (search) params.set('search', search);
+
+            window.location.href = '{{ route('payroll.export.excel') }}?' + params.toString();
+        });
+
+        $('#deletePayrollMonthBtn').on('click', function () {
+            const month = filterForm.find('input[name="month"]').val();
+
+            if (!month) {
+                Swal.fire('Select Month', 'Select the payroll month to delete.', 'warning');
+                return;
+            }
+
+            Swal.fire({
+                icon: 'warning',
+                title: `Delete all payroll for ${month}?`,
+                html: 'Advance and outstanding recoveries for this month will also be rolled back.<br><strong>Type the month to confirm:</strong>',
+                input: 'text',
+                inputPlaceholder: month,
+                showCancelButton: true,
+                confirmButtonColor: '#dc3545',
+                confirmButtonText: 'Delete All Records',
+                preConfirm: (value) => {
+                    if (value !== month) {
+                        Swal.showValidationMessage(`Type ${month} exactly.`);
+                        return false;
+                    }
+                    return value;
+                }
+            }).then((result) => {
+                if (!result.isConfirmed) return;
+
+                $.ajax({
+                    url: '{{ route('payroll.history.destroy-month') }}',
+                    type: 'DELETE',
+                    data: {
+                        _token: '{{ csrf_token() }}',
+                        month: month
+                    },
+                    success: function (response) {
+                        Swal.fire({
+                            icon: 'success',
+                            title: 'Month Deleted',
+                            text: response.message,
+                        }).then(() => {
+                            table.ajax.reload();
+                        });
+                    },
+                    error: function (xhr) {
+                        Swal.fire({
+                            icon: 'error',
+                            title: 'Delete Failed',
+                            text: xhr.responseJSON?.message || 'Could not delete payroll month.'
+                        });
+                    }
+                });
+            });
         });
     });
 </script>

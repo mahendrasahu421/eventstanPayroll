@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use App\Models\Vehicle;
+use App\Policies\VehiclePolicy;
 use Illuminate\Foundation\Support\Providers\AuthServiceProvider as ServiceProvider;
 use Illuminate\Support\Facades\Gate;
 
@@ -9,6 +11,8 @@ class AuthServiceProvider extends ServiceProvider
 {
     public function boot(): void
     {
+        Gate::policy(Vehicle::class, VehiclePolicy::class);
+
         // Dynamic permission checks: can:{permission_name}
         // Example: can:vehicles.create
         Gate::before(function ($user, string $ability) {
@@ -16,8 +20,8 @@ class AuthServiceProvider extends ServiceProvider
                 return false;
             }
 
-            // keep role column-based super_admin behavior
-            if (method_exists($user, 'isSuperAdmin') && $user->isSuperAdmin()) {
+            // Existing admin roles keep full access; other roles are permission-driven.
+            if (method_exists($user, 'isAdmin') && $user->isAdmin()) {
                 return true;
             }
 

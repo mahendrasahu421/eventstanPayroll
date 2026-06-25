@@ -89,7 +89,7 @@
                                         <th style="width: 40px">
                                             <input type="checkbox" id="selectAll">
                                         </th>
-                                        <th>Employee Code</th>
+                                        <th>Employee ID</th>
 
                                         <th>Employee Name</th>
                                         <th>WPS ID</th>
@@ -108,7 +108,9 @@
                                         <th>Visa Deduction</th>
                                         <th>Insurance Deduction</th>
                                         <th>Advance Payments</th>
-                                        <th>Carry Forward Salary</th>
+                                        <th>Outstanding Recovery</th>
+                                        <th>New Outstanding</th>
+                                        <th>Closing Outstanding</th>
                                         <th>Other Deductions</th>
                                         <th>Total Deductions</th>
                                         <th>Net Salary</th>
@@ -146,7 +148,7 @@
                                     <label class="form-label mb-0 me-2">Payroll Month:</label>
                                     <input type="month" name="payroll_month" id="payrollMonth"
                                         class="form-control form-control-sm d-inline-block" style="width: auto;"
-                                        value="{{ now()->format('Y-m') }}" required>
+                                        value="" required>
                                 </div>
                                 <div style="display:none;">
                                     <label class="form-label mb-0 me-2">Working Days:</label>
@@ -175,10 +177,13 @@
         <script>
             $(document).ready(function() {
                 let payrollData = [];
+                let importedPayrollRows = [];
                 let editMode = false;
 
 const PREVIEW_COLUMNS = [
                     'carry_forward_salary',
+                    'carry_forward_recovery',
+                    'closing_outstanding_salary',
                     'employee_id',
                     'employee_name',
                     'wps_id',
@@ -234,8 +239,7 @@ const PREVIEW_COLUMNS = [
                         return;
                     }
 
-                    // Normalize and parse employee IDs from multiple possible Excel header spellings.
-                    // Excel can contain: 1, "1", "1.0", " 1 ", "ID: 12", etc.
+                    // Excel "Employee ID" maps to employees.employee_code.
                     const normalizedRow = (obj) => {
                         const out = {};
                         if (!obj || typeof obj !== 'object') return out;
@@ -250,7 +254,6 @@ const PREVIEW_COLUMNS = [
                         if (raw === null || raw === undefined) return null;
                         const s = String(raw).trim();
                         if (s === '') return null;
-                        if (/^-?\d+(\.0+)?$/.test(s)) return String(Math.trunc(Number(s)));
                         return s;
                     };
 
@@ -292,7 +295,10 @@ const PREVIEW_COLUMNS = [
 
 
                     // Keep only valid IDs (> 0) for preview calculation.
-                    payrollData = parsed.filter((r) => r.employee_code && String(r.employee_code).trim() !== '');
+                    importedPayrollRows = parsed.filter(
+                        (r) => r.employee_code && String(r.employee_code).trim() !== ''
+                    );
+                    payrollData = importedPayrollRows.map(row => ({ ...row }));
 
                     if (!payrollData || payrollData.length === 0) {
                         $('#processAllBtn').prop('disabled', true);
@@ -317,7 +323,13 @@ const PREVIEW_COLUMNS = [
                     const workingDays = $('#workingDays').val();
 
                     if (!payrollMonth) {
-                        showAlert('Please select payroll month', 'danger');
+                        renderTable();
+                        $('#recordCount').text(payrollData.length);
+                        $('#processAllBtn').prop('disabled', true);
+                        showAlert(
+                            `Imported ${payrollData.length} employee(s). Now select Payroll Month to calculate advance and outstanding.`,
+                            'info'
+                        );
                         return;
                     }
                     if (!workingDays) {
@@ -338,6 +350,7 @@ const PREVIEW_COLUMNS = [
                         _token: $('meta[name="csrf-token"]').attr('content'),
                         employees: payrollData.map(r => ({
                             employee_code: r.employee_code,
+                            employee_name: r.employee_name,
                             present_days: r.present_days,
                             overtime_hours: r.overtime_hours,
                         })),
@@ -372,14 +385,25 @@ const PREVIEW_COLUMNS = [
                                     const code = String(row.employee_code ?? '');
                                     return {
                                         ...row,
-                                        selected: selectedMap.has(code) ? selectedMap.get(code) : true,
+                                        selected: row.employee_id && !row.error
+                                            ? (selectedMap.has(code) ? selectedMap.get(code) : true)
+                                            : false,
                                     };
                                 });
                             }
 
                             renderTable();
-                            $('#processAllBtn').prop('disabled', false);
-                            showAlert(`Loaded ${payrollData.length} valid employees from Excel`, 'success');
+                            const validRows = payrollData.filter(row => row.employee_id && !row.error).length;
+                            $('#processAllBtn').prop('disabled', validRows === 0);
+
+                            if (resp.failed_count > 0) {
+                                showAlert(
+                                    `Loaded ${validRows} employee(s). ${resp.failed_count} row(s) could not be matched.`,
+                                    'warning'
+                                );
+                            } else {
+                                showAlert(`Loaded ${validRows} valid employees from Excel`, 'success');
+                            }
                         },
 
                         error: function(xhr) {
@@ -389,8 +413,6 @@ const PREVIEW_COLUMNS = [
                         }
                     });
 
-                    $('#processAllBtn').prop('disabled', false);
-                    showAlert(`Loaded ${payrollData.length} valid employees from Excel`, 'success');
                 }
 
                 function calculateNetSalary(item) {
@@ -428,48 +450,74 @@ const PREVIEW_COLUMNS = [
                         const num = Number(String(v).trim());
                         const displayValue = Number.isFinite(num) ? num.toFixed(2) : '0.00';
 
-                        // If caller didn't provide step, default to 0.01 so UI aligns with 2-decimal display.
-                        const finalStepAttr = opts.step === undefined ? ' step="0.01"' : stepAttr;
+                        const finalStepAttr = opts.step === undefined ? '' : stepAttr;
 
                         return `<input type="number" class="form-control form-control-sm edit-input" data-field="${field}" value="${displayValue}"${finalStepAttr}${minAttr}${maxAttr}>`;
+                    };
+
+                    const renderWpsFirstSalaryInput = (value) => {
+                        const amount = Number(value ?? 0);
+                        const displayValue = Number.isFinite(amount) ? amount.toFixed(2) : '0.00';
+
+                        return `
+                            <div class="input-group input-group-sm" style="min-width: 155px;">
+                                <span class="input-group-text">AED</span>
+                                <input type="number"
+                                    class="form-control wps-first-salary-input"
+                                    value="${displayValue}"
+                                    min="0"
+                                    aria-label="WPS First Salary">
+                                <button type="button"
+                                    class="btn btn-outline-secondary clear-wps-first-salary"
+                                    title="Without WPS First Salary">
+                                    <i class="bi bi-slash-circle"></i>
+                                </button>
+                            </div>
+                        `;
                     };
 
 
                     payrollData.forEach((item, index) => {
                         const netSalary = calculateNetSalary(item);
+                        const canSelect = Boolean(item.employee_id) && !item.error;
+                        const rowError = item.error
+                            ? `<div class="small text-danger">${escapeHtml(item.error)}</div>`
+                            : '';
 
                         const row = `
-                <tr data-index="${index}" class="${item.selected ? '' : 'table-secondary'}">
+                <tr data-index="${index}" class="${item.selected && canSelect ? '' : 'table-secondary'}">
 
-                    <td><input type="checkbox" class="employee-checkbox" data-index="${index}" ${item.selected ? 'checked' : ''}></td>
+                    <td><input type="checkbox" class="employee-checkbox" data-index="${index}" ${item.selected && canSelect ? 'checked' : ''} ${canSelect ? '' : 'disabled'}></td>
                     <td>${editMode ? `<input type="text" class="form-control form-control-sm edit-input" data-field="employee_code" value="${escapeHtml(item.employee_code ?? '')}">` : escapeHtml(item.employee_code ?? '')}</td>
-                    <td>${renderEditableText(item.employee_name, 'employee_name')}</td>
+                    <td>${renderEditableText(item.employee_name, 'employee_name')}${rowError}</td>
 
                     <td>${editMode ? `<input type="text" class="form-control form-control-sm edit-input" data-field="wps_id" value="${escapeHtml(item.wps_id ?? '')}">` : escapeHtml(item.wps_id ?? '')}</td>
                     <td>${editMode ? `<input type="text" class="form-control form-control-sm edit-input" data-field="company_name" value="${escapeHtml(item.company_name ?? item.company_code ?? '')}">` : escapeHtml(item.company_name ?? item.company_code ?? '')}</td>
 
                     <td>${editMode ? renderEditableNumber(item.company_id ?? 0, 'company_id') : escapeHtml(item.company_id ?? '')}</td>
 
-                    <td>${renderEditableNumber(item.basic_pay ?? 0, 'basic_pay')}</td>
+                    <td>${formatNumber(item.basic_pay ?? 0)}</td>
 
-                    <td>${renderEditableNumber(item.increment_value ?? 0, 'increment_value')}</td>
-                    <td>${renderEditableNumber(item.total_basic_pay ?? 0, 'total_basic_pay')}</td>
+                    <td>${formatNumber(item.increment_value ?? 0)}</td>
+                    <td>${formatNumber(item.total_basic_pay ?? 0)}</td>
                     <td>${editMode ? renderEditableNumber(item.present_days ?? 0, 'present_days', {min: 0, max: 31}) : (item.present_days ?? 0)}</td>
                     <td>${renderEditableNumber(item.earned_basic_pay ?? 0, 'earned_basic_pay')}</td>
                     <td>${renderEditableNumber(item.ot_hours ?? 0, 'ot_hours', {step: 0.5, min: 0})}</td>
-                    <td>${renderEditableNumber(item.ot_rate ?? 0, 'ot_rate')}</td>
+                    <td>${formatNumber(item.ot_rate ?? 0)}</td>
                     <td>${renderEditableNumber(item.ot_pay ?? 0, 'ot_pay')}</td>
                     <td>${renderEditableNumber(item.grand_total ?? 0, 'grand_total')}</td>
-                    <td>${renderEditableNumber(item.food_deduction ?? 0, 'food_deduction')}</td>
-                    <td>${renderEditableNumber(item.visa_deduction ?? 0, 'visa_deduction')}</td>
-                    <td>${renderEditableNumber(item.insurance_deduction ?? 0, 'insurance_deduction')}</td>
+                    <td>${formatNumber(item.food_deduction ?? 0)}</td>
+                    <td>${formatNumber(item.visa_deduction ?? 0)}</td>
+                    <td>${formatNumber(item.insurance_deduction ?? 0)}</td>
                     <td>${renderEditableNumber(item.advance_payments ?? 0, 'advance_payments')}</td>
-                    <td>${renderEditableNumber(item.carry_forward_salary ?? 0, 'carry_forward_salary')}</td>
+                    <td class="text-danger">${renderEditableNumber(item.carry_forward_recovery ?? 0, 'carry_forward_recovery')}</td>
+                    <td>${formatNumber(item.carry_forward_salary ?? 0)}</td>
+                    <td class="fw-bold">${formatNumber(item.closing_outstanding_salary ?? 0)}</td>
                     <td>${renderEditableNumber(item.other_deductions ?? 0, 'other_deductions')}</td>
                     <td>${renderEditableNumber(item.total_deductions ?? 0, 'total_deductions')}</td>
                     <td class="fw-bold text-primary">${editMode ? renderEditableNumber(item.net_salary ?? netSalary, 'net_salary') : formatNumber(item.net_salary ?? netSalary)}</td>
-                    <td>${renderEditableNumber(item.wps_first_salary ?? 0, 'wps_first_salary')}</td>
-                    <td>${renderEditableNumber(item.balance_salary ?? 0, 'balance_salary')}</td>
+                    <td>${renderWpsFirstSalaryInput(item.wps_first_salary ?? 0)}</td>
+                    <td class="${Number(item.balance_salary ?? 0) < 0 ? 'text-danger fw-bold' : ''}">${renderEditableNumber(item.balance_salary ?? 0, 'balance_salary')}</td>
                 </tr>
             `;
                         tbody.append(row);
@@ -487,6 +535,7 @@ const PREVIEW_COLUMNS = [
                     const numericFields = new Set([
                                 'company_id',
                                 'carry_forward_salary',
+                                'carry_forward_recovery',
                                 'basic_pay',
                                 'increment_value',
                                 'total_basic_pay',
@@ -515,6 +564,13 @@ const PREVIEW_COLUMNS = [
                                 payrollData[index][field] = value;
                             }
 
+                            if (field === 'advance_payments') {
+                                payrollData[index]._advanceEdited = true;
+                            }
+                            if (field === 'carry_forward_recovery') {
+                                payrollData[index]._outstandingEdited = true;
+                            }
+
                             recalcPreviewForEditedRows();
                         });
                     }
@@ -524,43 +580,73 @@ const PREVIEW_COLUMNS = [
                     $('#recordCount').text(payrollData.length);
                 }
 
+                function recalculateWpsValues(index) {
+                    const item = payrollData[index];
+                    if (!item) return;
+
+                    const netSalary = Math.max(0, Number(item.net_salary) || 0);
+                    const wpsFirstSalary = Math.max(0, Number(item.wps_first_salary) || 0);
+                    const remainingOutstanding = Math.max(
+                        0,
+                        Number(item.remaining_carry_forward_salary) || 0
+                    );
+                    const balanceSalary = netSalary - wpsFirstSalary;
+                    const newOutstanding = Math.max(0, -balanceSalary);
+
+                    item.wps_first_salary = wpsFirstSalary;
+                    item.balance_salary = balanceSalary;
+                    item.carry_forward_salary = newOutstanding;
+                    item.closing_outstanding_salary = remainingOutstanding + newOutstanding;
+                }
+
+                $(document)
+                    .off('change.bulkWps', '.wps-first-salary-input')
+                    .on('change.bulkWps', '.wps-first-salary-input', function() {
+                        const index = $(this).closest('tr').data('index');
+                        payrollData[index].wps_first_salary = Math.max(
+                            0,
+                            parseFloat($(this).val()) || 0
+                        );
+                        recalculateWpsValues(index);
+                        renderTable();
+                    })
+                    .off('click.bulkWps', '.clear-wps-first-salary')
+                    .on('click.bulkWps', '.clear-wps-first-salary', function() {
+                        const index = $(this).closest('tr').data('index');
+                        payrollData[index].wps_first_salary = 0;
+                        recalculateWpsValues(index);
+                        renderTable();
+                    });
+
                 function recalcPreviewForEditedRows() {
                     const payrollMonth = $('#payrollMonth').val();
-                    if (!payrollMonth) return;
+                    if (!payrollMonth || importedPayrollRows.length === 0) return;
 
-                    // Send back edited fields so server can recalculate consistently.
-                    // (Backend can ignore fields it doesn't use.)
-                    const employeesPayload = payrollData.map(r => ({
-                        employee_code: r.employee_code,
-                        employee_name: r.employee_name ?? '',
-                        wps_id: r.wps_id ?? '',
-                        company_name: r.company_name ?? '',
-                        company_id: r.company_id ?? 0,
+                    const currentRowsByCode = new Map(
+                        payrollData.map(row => [String(row.employee_code ?? ''), row])
+                    );
+                    const employeesPayload = importedPayrollRows.map(importedRow => {
+                        const currentRow = currentRowsByCode.get(
+                            String(importedRow.employee_code ?? '')
+                        ) ?? importedRow;
 
-                        present_days: r.present_days ?? 0,
-                        overtime_hours: r.ot_hours ?? r.overtime_hours ?? 0,
+                        const payload = {
+                        employee_code: currentRow.employee_code,
+                        employee_name: currentRow.employee_name ?? '',
+                        present_days: currentRow.present_days ?? 0,
+                        overtime_hours: currentRow.ot_hours ?? currentRow.overtime_hours ?? 0,
+                        wps_first_salary: currentRow.wps_first_salary ?? null,
+                        };
 
-                        basic_pay: r.basic_pay ?? 0,
-                        increment_value: r.increment_value ?? 0,
-                        total_basic_pay: r.total_basic_pay ?? 0,
-                        earned_basic_pay: r.earned_basic_pay ?? 0,
+                        if (currentRow._advanceEdited) {
+                            payload.advance_payments = currentRow.advance_payments ?? 0;
+                        }
+                        if (currentRow._outstandingEdited) {
+                            payload.carry_forward_recovery = currentRow.carry_forward_recovery ?? 0;
+                        }
 
-                        ot_hours: r.ot_hours ?? 0,
-                        ot_rate: r.ot_rate ?? 0,
-                        ot_pay: r.ot_pay ?? 0,
-                        grand_total: r.grand_total ?? 0,
-
-                        food_deduction: r.food_deduction ?? 0,
-                        visa_deduction: r.visa_deduction ?? 0,
-                        insurance_deduction: r.insurance_deduction ?? 0,
-                        advance_payments: r.advance_payments ?? 0,
-                        other_deductions: r.other_deductions ?? 0,
-
-                        total_deductions: r.total_deductions ?? 0,
-                        net_salary: r.net_salary ?? 0,
-                        wps_first_salary: r.wps_first_salary ?? 0,
-                        balance_salary: r.balance_salary ?? 0,
-                    }));
+                        return payload;
+                    });
 
                     $.ajax({
                         url: "{{ route('payroll.bulk.preview') }}",
@@ -576,18 +662,47 @@ const PREVIEW_COLUMNS = [
                         success: function(resp) {
                             if (resp && resp.success && Array.isArray(resp.rows)) {
                                 payrollData = resp.rows.map((row, idx) => ({
-                                    ...payrollData[idx],
+                                    ...importedPayrollRows[idx],
                                     ...row,
                                     selected: payrollData[idx]?.selected ?? true,
+                                    _advanceEdited: payrollData[idx]?._advanceEdited ?? false,
+                                    _outstandingEdited: payrollData[idx]?._outstandingEdited ?? false,
                                 }));
                                 renderTable();
+                                const validRows = payrollData.filter(
+                                    row => row.employee_id && !row.error
+                                ).length;
+                                $('#processAllBtn').prop('disabled', validRows === 0);
+                                showAlert(
+                                    `Payroll recalculated for ${payrollMonth}: pending advance and outstanding loaded.`,
+                                    'success'
+                                );
                             }
+                        },
+                        error: function(xhr) {
+                            showAlert(
+                                'Month-wise payroll preview failed: '
+                                    + (xhr.responseJSON?.message || 'Unknown error'),
+                                'danger'
+                            );
                         }
                     });
                 }
 
+                $('#payrollMonth').on('change', function() {
+                    if (importedPayrollRows.length > 0) {
+                        payrollData.forEach(row => {
+                            row._advanceEdited = false;
+                            row._outstandingEdited = false;
+                        });
+                        recalcPreviewForEditedRows();
+                    }
+                });
+
                 function updateSummary() {
-                    const selectedItems = payrollData.filter(item => item.selected);
+                    const selectedItems = payrollData.filter(
+                        item => item.selected && item.employee_id && !item.error
+                    );
                     $('#selectedCount').text(selectedItems.length);
 
                     let totalNet = 0;
@@ -657,6 +772,7 @@ const PREVIEW_COLUMNS = [
                         visa_deduction: r.visa_deduction,
                         insurance_deduction: r.insurance_deduction,
                         advance_payments: r.advance_payments,
+                        carry_forward_recovery: r.carry_forward_recovery,
                         other_deductions: r.other_deductions,
                         total_deductions: r.total_deductions,
 
@@ -704,7 +820,9 @@ const PREVIEW_COLUMNS = [
                 });
 
                 $('#processAllBtn').on('click', function() {
-                    const selectedEmployees = payrollData.filter(item => item.selected);
+                    const selectedEmployees = payrollData.filter(
+                        item => item.selected && item.employee_id && !item.error
+                    );
 
                     if (selectedEmployees.length === 0) {
                         showAlert('Please select at least one employee to process', 'warning');

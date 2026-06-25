@@ -30,10 +30,6 @@
         {{-- Filters --}}
         <div class="row g-3 mb-4">
             <div class="col-md-3">
-                <label class="form-label fw-semibold">Search</label>
-                <input type="text" id="searchInput" class="form-control" placeholder="Designation name...">
-            </div>
-            <div class="col-md-3">
                 <label class="form-label fw-semibold">Department</label>
                 <select id="departmentFilter" class="form-select">
                     <option value="">All Departments</option>
@@ -48,15 +44,6 @@
                     <option value="">All Status</option>
                     <option value="active">Active</option>
                     <option value="inactive">Inactive</option>
-                </select>
-            </div>
-            <div class="col-md-2">
-                <label class="form-label fw-semibold">Per Page</label>
-                <select id="perPageFilter" class="form-select">
-                    <option value="10">10</option>
-                    <option value="25" selected>25</option>
-                    <option value="50">50</option>
-                    <option value="100">100</option>
                 </select>
             </div>
             <div class="col-md-2 d-flex align-items-end">
@@ -120,10 +107,8 @@ $(document).ready(function() {
             url: "{{ route('designations.data') }}",
             type: "GET",
             data: function(d) {
-                d.search = $('#searchInput').val();
                 d.department = $('#departmentFilter').val();
                 d.status = $('#statusFilter').val();
-                d.per_page = $('#perPageFilter').val();
             }
         },
         columns: [
@@ -152,22 +137,15 @@ $(document).ready(function() {
         table.ajax.reload();
     }
 
-    let searchTimeout;
-    $('#searchInput').on('keyup', function() {
-        clearTimeout(searchTimeout);
-        searchTimeout = setTimeout(() => reloadTable(), 500);
-    });
-
-    $('#departmentFilter, #statusFilter, #perPageFilter').on('change', function() {
+    $('#departmentFilter, #statusFilter').on('change', function() {
         reloadTable();
     });
 
     $('#resetFilters').on('click', function() {
-        $('#searchInput').val('');
         $('#departmentFilter').val('');
         $('#statusFilter').val('');
-        $('#perPageFilter').val('25');
-        reloadTable();
+        $('#departmentFilter, #statusFilter').trigger('change.select2');
+        table.search('').draw();
     });
 
     // Called from controller-generated HTML in `actions` column

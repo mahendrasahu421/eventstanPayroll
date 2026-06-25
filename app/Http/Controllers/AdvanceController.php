@@ -6,6 +6,7 @@ use App\Models\AdvancePayment;
 use App\Models\Employee;
 use App\Models\ActivityLog;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Facades\Response;
 use Illuminate\Support\Facades\Storage;
 use Yajra\DataTables\Facades\DataTables;
@@ -17,10 +18,15 @@ class AdvanceController extends Controller
     {
         $employees = Employee::where('status', 'active')->orderBy('first_name')->get();
         
-        // Fetching initial data to prevent 500 error if view still expects $advances variable
-        $advances = AdvancePayment::where('reason', 'NOT LIKE', '%Visa Charges%')->orwhereNull('reason')
+        $advances = AdvancePayment::with('employee')
+            ->where(function ($query) {
+                $query->where('reason', 'NOT LIKE', '%Visa Charges%')
+                    ->orWhereNull('reason');
+            })
+            ->when($request->filled('status'), fn ($query) => $query->where('status', $request->status))
+            ->when($request->filled('employee'), fn ($query) => $query->where('employee_id', $request->employee))
             ->orderBy('created_at', 'desc')
-            ->paginate(10);
+            ->get();
 
         return view('advances.index', compact('employees', 'advances'));
     }
@@ -84,7 +90,12 @@ class AdvanceController extends Controller
             })
             ->addColumn('actions', function ($advance) {
                 $viewBtn = '<a href="' . route('advances.show', $advance->id) . '" class="btn btn-sm btn-outline-primary" title="View"><i class="bi bi-eye"></i></a>';
-                $receiptBtn = $advance->receipt_path ? ' <a href="' . route('advances.receipt', $advance->id) . '" target="_blank" class="btn btn-sm btn-outline-info" title="Receipt"><i class="bi bi-file-earmark-pdf"></i></a>' : '';
+                $receiptUrl = URL::temporarySignedRoute(
+                    'advances.receipt',
+                    now()->addMinutes(30),
+                    $advance
+                );
+                $receiptBtn = $advance->receipt_path ? ' <a href="' . $receiptUrl . '" target="_blank" class="btn btn-sm btn-outline-info" title="Receipt"><i class="bi bi-file-earmark-pdf"></i></a>' : '';
                 return '<div class="btn-group">' . $viewBtn . $receiptBtn . '</div>';
             })
             ->rawColumns(['employee_info', 'amount_formatted', 'progress', 'status_badge', 'actions'])

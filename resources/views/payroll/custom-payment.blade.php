@@ -171,39 +171,39 @@
                                 <div class="col-md-4">
                                     <label class="form-label">Food Deduction</label>
                                     <input type="number" name="food_deduction" class="form-control" min="0"
-                                        step="0.01" value="{{ old('food_deduction') }}">
+                                        value="{{ old('food_deduction') }}">
                                 </div>
                                 <div class="col-md-4">
                                     <label class="form-label">Visa Deduction</label>
                                     <input type="number" name="visa_deduction" class="form-control" min="0"
-                                        step="0.01" value="{{ old('visa_deduction') }}">
+                                        value="{{ old('visa_deduction') }}">
                                 </div>
                                 <div class="col-md-4">
                                     <label class="form-label">Insurance Deduction</label>
                                     <input type="number" name="insurance_deduction" class="form-control" min="0"
-                                        step="0.01" value="{{ old('insurance_deduction') }}">
+                                        value="{{ old('insurance_deduction') }}">
                                 </div>
 
                                 <div class="col-md-4">
                                     <label class="form-label">Advance Adjustment</label>
                                     <input type="number" name="advance_deduction" class="form-control" min="0"
-                                        step="0.01" value="{{ old('advance_deduction') }}">
+                                        value="{{ old('advance_deduction') }}">
                                 </div>
                                 <div class="col-md-4">
                                     <label class="form-label">Other Deduction</label>
                                     <input type="number" name="other_deduction" class="form-control" min="0"
-                                        step="0.01" value="{{ old('other_deduction') }}">
+                                        value="{{ old('other_deduction') }}">
                                 </div>
                                 <div class="col-md-4">
                                     <label class="form-label">WPS First Transfer</label>
                                     <input type="number" name="wps_first_transfer" class="form-control" min="0"
-                                        step="0.01" value="{{ old('wps_first_transfer') }}">
+                                        value="{{ old('wps_first_transfer') }}">
                                 </div>
 
                                 <div class="col-md-6">
                                     <label class="form-label">Partial Amount</label>
                                     <input type="number" name="partial_amount" class="form-control" min="0"
-                                        step="0.01" value="{{ old('partial_amount') }}">
+                                        value="{{ old('partial_amount') }}">
                                     <small class="text-muted">Used for partial salary payment tracking.</small>
                                 </div>
 

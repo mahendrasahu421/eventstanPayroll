@@ -30,22 +30,16 @@ class User extends Authenticatable
     public function isAccountsStaff(): bool { return $this->role === 'accounts_staff'; }
     public function isHrStaff(): bool     { return $this->role === 'hr_staff'; }
 
-    public function canManageUsers(): bool       { return $this->isSuperAdmin(); }
-    public function canProcessPayroll(): bool    { return $this->isAdmin(); }
-    public function canViewReports(): bool       { return in_array($this->role, ['super_admin', 'admin', 'accounts_staff']); }
-    public function canManageEmployees(): bool   { return $this->isAdmin() || $this->isHrStaff(); }
-    public function canExportWPS(): bool         { return $this->isAdmin(); }
-    public function canApprovePayroll(): bool    { return $this->isSuperAdmin(); }
+    public function canManageUsers(): bool       { return $this->isAdmin() || $this->hasPermission('users.manage'); }
+    public function canProcessPayroll(): bool    { return $this->isAdmin() || $this->hasPermission('payroll.process'); }
+    public function canViewReports(): bool       { return $this->isAdmin() || $this->hasPermission('reports.view'); }
+    public function canManageEmployees(): bool   { return $this->isAdmin() || $this->hasPermission('employees.view'); }
+    public function canExportWPS(): bool         { return $this->isAdmin() || $this->hasPermission('wps.export'); }
+    public function canApprovePayroll(): bool    { return $this->isSuperAdmin() || $this->hasPermission('payroll.update'); }
 
     public function roles()
     {
         return $this->belongsToMany(\App\Models\Role::class);
-    }
-
-    public function permissions()
-    {
-        return $this->belongsToMany(\App\Models\Permission::class)
-            ->using(\Illuminate\Database\Eloquent\Relations\Pivot::class);
     }
 
     public function hasPermission(string $permissionName): bool
@@ -54,7 +48,11 @@ class User extends Authenticatable
             return true;
         }
 
-        return $this->permissions()->where('name', $permissionName)->exists();
+        return $this->roles()
+            ->whereHas('permissions', function ($query) use ($permissionName) {
+                $query->where('permissions.name', $permissionName);
+            })
+            ->exists();
     }
 
     public function getRoleLabelAttribute(): string

@@ -31,12 +31,12 @@
 
         <div class="col-md-4">
             <label class="form-label fw-semibold">Amount *</label>
-            <input type="number" name="amount" class="form-control @error('amount') is-invalid @enderror" value="{{ old('amount') }}" step="0.01" min="1" required>
+            <input type="number" name="amount" class="form-control @error('amount') is-invalid @enderror" value="{{ old('amount') }}" min="1" required>
             @error('amount') <div class="invalid-feedback">{{ $message }}</div> @enderror
         </div>
         <div class="col-md-4">
             <label class="form-label">Installment Amount *</label>
-            <input type="number" name="installment_amount" class="form-control @error('installment_amount') is-invalid @enderror" value="{{ old('installment_amount') }}" step="0.01" min="1" required>
+            <input type="number" name="installment_amount" class="form-control @error('installment_amount') is-invalid @enderror" value="{{ old('installment_amount') }}" min="1" required>
             @error('installment_amount') <div class="invalid-feedback">{{ $message }}</div> @enderror
         </div>
         <div class="col-md-4">

@@ -481,7 +481,7 @@
                                     <div class="input-group">
                                         <span class="input-group-text bg-light">AED</span>
                                         @php $visaTotalCharges = $salaryStructure?->visa_deduction ?? 0; @endphp
-                                        <input type="number" name="visa_deduction" step="0.01" class="form-control"
+                                        <input type="number" name="visa_deduction" class="form-control"
                                             value="{{ old('visa_deduction', $visaTotalCharges) }}" min="0">
                                     </div>
                                 </div>

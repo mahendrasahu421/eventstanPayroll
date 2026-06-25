@@ -120,7 +120,7 @@
                                         <span class="input-group-text bg-light">AED</span>
                                         <input type="number" id="foodDeductionInput" name="food_deduction"
                                             class="form-control" value="{{ old('food_deduction', 0) }}"
-                                            step="0.01" min="0">
+                                            min="0" readonly>
                                     </div>
                                 </div>
 
@@ -130,7 +130,7 @@
                                         <span class="input-group-text bg-light">AED</span>
                                         <input type="number" id="visaDeductionInput" name="visa_deduction"
                                             class="form-control" value="{{ old('visa_deduction', 0) }}"
-                                            step="0.01" min="0">
+                                            min="0" readonly>
                                     </div>
                                 </div>
 
@@ -140,7 +140,7 @@
                                         <span class="input-group-text bg-light">AED</span>
                                         <input type="number" id="insuranceDeductionInput" name="insurance_deduction"
                                             class="form-control" value="{{ old('insurance_deduction', 0) }}"
-                                            step="0.01" min="0">
+                                            min="0" readonly>
                                     </div>
                                 </div>
 
@@ -150,20 +150,22 @@
                                         <span class="input-group-text bg-light">AED</span>
                                         <input type="number" id="advanceDeductionInput" name="advance_deduction"
                                             class="form-control" value="{{ old('advance_deduction', 0) }}"
-                                            step="0.01" min="0">
+                                            min="0">
                                     </div>
                                     <small class="text-muted mt-1 d-block" id="advanceHint">Loading...</small>
                                 </div>
 
                                 <div class="col-md-4">
-                                    <label class="form-label fw-semibold">Carry Forward Salary</label>
+                                    <label class="form-label fw-semibold">Outstanding Recovery</label>
                                     <div class="input-group">
                                         <span class="input-group-text bg-light">AED</span>
-                                        <input type="number" id="carryForwardSalaryInput" name="carry_forward_salary"
-                                            class="form-control" value="{{ old('carry_forward_salary', 0) }}"
-                                            step="0.01" min="0" readonly>
+                                        <input type="number" id="carryForwardRecoveryInput" name="carry_forward_recovery"
+                                            class="form-control" value="{{ old('carry_forward_recovery') }}"
+                                            min="0">
                                     </div>
-                                    <small class="text-muted mt-1 d-block" id="carryForwardSalaryHint">Auto</small>
+                                    <small class="text-muted mt-1 d-block" id="carryForwardRecoveryHint">
+                                        Auto calculated, but editable for this payroll.
+                                    </small>
                                 </div>
 
 
@@ -173,7 +175,7 @@
                                         <span class="input-group-text bg-light">AED</span>
                                         <input type="number" id="otherDeductionInput" name="other_deduction"
                                             class="form-control" value="{{ old('other_deduction', 0) }}"
-                                            step="0.01" min="0">
+                                            min="0">
                                     </div>
                                 </div>
 
@@ -183,8 +185,15 @@
                                         <span class="input-group-text bg-light">AED</span>
                                         <input type="number" id="wpsFirstTransferInput" name="wps_first_transfer"
                                             class="form-control" value="{{ old('wps_first_transfer', 0) }}"
-                                            step="0.01" min="0">
+                                            min="0">
+                                        <button type="button" class="btn btn-outline-secondary"
+                                            id="withoutWpsBtn" title="Process without WPS First Transfer">
+                                            <i class="bi bi-slash-circle"></i>
+                                        </button>
                                     </div>
+                                    <small class="text-muted d-block mt-1">
+                                        Editable for this payroll only. Use <i class="bi bi-slash-circle"></i> to process without WPS.
+                                    </small>
                                 </div>
                             </div>
                         </div>
@@ -358,12 +367,18 @@
                                 </div>
                             </div>
 
-                            {{-- Deductions row helper note about carry forward placement --}}
-                            {{-- Carry Forward Salary is handled as recovery deduction (deducts next payroll WPS shortage) --}}
                             <div style="padding: 12px 15px; background: #f0f7ff; border-top: 1px solid #e9ecef;">
-                                <div class="d-flex justify-content-between">
-                                    <span class="text-muted">Carry Forward Salary (WPS Overpayment Recovery)</span>
+                                <div class="d-flex justify-content-between mb-2">
+                                    <span class="text-muted">Outstanding Recovery This Payroll</span>
+                                    <span class="fw-semibold text-danger" id="outstandingRecovery">AED 0.00</span>
+                                </div>
+                                <div class="d-flex justify-content-between mb-2">
+                                    <span class="text-muted">New Outstanding (Extra WPS Paid)</span>
                                     <span class="fw-semibold" id="carryForwardSalary">AED 0.00</span>
+                                </div>
+                                <div class="d-flex justify-content-between pt-2 border-top">
+                                    <span class="fw-semibold">Closing Outstanding</span>
+                                    <span class="fw-bold" id="closingOutstandingSalary">AED 0.00</span>
                                 </div>
                             </div>
 
@@ -402,8 +417,10 @@
                 const visaDeductionInput     = $('#visaDeductionInput');
                 const insuranceDeductionInput= $('#insuranceDeductionInput');
                 const advanceDeductionInput  = $('#advanceDeductionInput');
+                const carryForwardRecoveryInput = $('#carryForwardRecoveryInput');
                 const otherDeductionInput    = $('#otherDeductionInput');
                 const wpsFirstTransferInput  = $('#wpsFirstTransferInput');
+                const withoutWpsBtn          = $('#withoutWpsBtn');
 
                 const resultBox        = $('#breakdownResult');
                 const errorBox         = $('#breakdownError');
@@ -433,9 +450,11 @@
                 const debouncedFetchPreview = debounce(fetchPreview, 400);
 
                 // ── getPayload ────────────────────────────────────────────
-                // advance_deduction: value hai toh wo bhejo, blank/0 toh null (DB se auto)
                 function getPayload(saveStatus = null) {
                     const advVal = advanceDeductionInput.val();
+                    const parsedAdvance = parseFloat(advVal);
+                    const recoveryVal = carryForwardRecoveryInput.val();
+                    const parsedRecovery = parseFloat(recoveryVal);
                     return {
                         employee_id:         employeeSelect.val(),
                         month:               monthInput.val(),
@@ -445,9 +464,12 @@
                         food_deduction:      foodDeductionInput.val() || 0,
                         visa_deduction:      visaDeductionInput.val() || 0,
                         insurance_deduction: insuranceDeductionInput.val() || 0,
-                        advance_deduction:   (advVal !== '' && advVal !== null)
-                                                ? parseFloat(advVal)
-                                                : null,
+                        advance_deduction: Number.isFinite(parsedAdvance) && parsedAdvance >= 0
+                            ? parsedAdvance
+                            : null,
+                        carry_forward_recovery: Number.isFinite(parsedRecovery) && parsedRecovery >= 0
+                            ? parsedRecovery
+                            : null,
                         other_deduction:     otherDeductionInput.val() || 0,
                         wps_first_transfer:  wpsFirstTransferInput.val() || 0,
                         save_status:         saveStatus,
@@ -457,6 +479,7 @@
                 // ── loadEmployeeDefaults ──────────────────────────────────
                 async function loadEmployeeDefaults() {
                     const employeeId = employeeSelect.val();
+                    const selectedMonth = monthInput.val();
                     if (!employeeId) return;
 
                     // Loading state
@@ -464,7 +487,7 @@
 
                     try {
                         const response = await fetch(
-                            `{{ route('payroll.employee-defaults', '') }}/${employeeId}`, {
+                            `{{ route('payroll.employee-defaults', '') }}/${employeeId}?month=${encodeURIComponent(selectedMonth || '')}`, {
                                 method: 'GET',
                                 headers: {
                                     'Accept': 'application/json',
@@ -584,8 +607,19 @@
                         setText('totalDeductions',         formatAED(d.total_deductions));
                         setText('netSalary',               formatAED(d.net_salary));
                         setText('wpsFirstTransfer',        formatAED(d.wps_first_transfer));
-                        setText('wpsSecondTransfer',       formatAED(d.wps_second_transfer));
-                        setText('carryForwardSalary',    formatAED(d.extra_salary_last_month ?? 0));
+                        const balanceSalary = parseFloat(d.balance_salary ?? d.wps_second_transfer) || 0;
+                        setText('wpsSecondTransfer', formatAED(balanceSalary));
+                        $('#wpsSecondTransfer').toggleClass('text-danger', balanceSalary < 0);
+                        const generatedCarryForward = parseFloat(d.carry_forward_salary) || 0;
+                        const outstandingRecovery = parseFloat(d.carry_forward_recovery) || 0;
+                        const closingOutstanding = parseFloat(d.closing_outstanding_salary) || 0;
+                        carryForwardRecoveryInput.val(outstandingRecovery.toFixed(2));
+                        setText('outstandingRecovery', formatAED(outstandingRecovery));
+                        setText('carryForwardSalary', formatAED(generatedCarryForward));
+                        setText('closingOutstandingSalary', formatAED(closingOutstanding));
+                        $('#carryForwardRecoveryHint').text(
+                            `Available outstanding: ${formatAED(d.opening_carry_forward_salary || 0)}`
+                        );
 
                         // Persisted for logic/debug only (UI already displays it above)
 
@@ -625,6 +659,7 @@
                     visaDeductionInput.val(0);
                     insuranceDeductionInput.val(0);
                     advanceDeductionInput.val(0);
+                    carryForwardRecoveryInput.val('');
                     otherDeductionInput.val(0);
                     wpsFirstTransferInput.val(0);
                     workingDaysInput.val(30);
@@ -667,12 +702,17 @@
                     visaDeductionInput,
                     insuranceDeductionInput,
                     advanceDeductionInput,
+                    carryForwardRecoveryInput,
                     otherDeductionInput,
                     wpsFirstTransferInput,
                 ];
 
                 liveFields.forEach(function (field) {
                     field.on('input change', debouncedFetchPreview);
+                });
+
+                withoutWpsBtn.on('click', function () {
+                    wpsFirstTransferInput.val('0.00').trigger('change');
                 });
 
                 // Save buttons

@@ -18,34 +18,34 @@
         <div class="col-md-6">
             <label class="form-label fw-semibold">Basic Salary *</label>
             <input type="number" name="basic_salary" class="form-control @error('basic_salary') is-invalid @enderror"
-                value="{{ old('basic_salary', $salary?->basic_salary ?? '') }}" step="0.01" min="0" required>
+                value="{{ old('basic_salary', $salary?->basic_salary ?? '') }}" min="0" required>
         </div>
         <div class="col-md-6">
             <label class="form-label">Housing Allowance</label>
             <input type="number" name="housing_allowance" class="form-control"
-                value="{{ old('housing_allowance', $salary?->housing_allowance ?? '') }}" step="0.01" min="0">
+                value="{{ old('housing_allowance', $salary?->housing_allowance ?? '') }}" min="0">
         </div>
 
         <div class="col-md-6">
             <label class="form-label">Transport Allowance</label>
             <input type="number" name="transport_allowance" class="form-control"
-                value="{{ old('transport_allowance', $salary?->transport_allowance ?? '') }}" step="0.01" min="0">
+                value="{{ old('transport_allowance', $salary?->transport_allowance ?? '') }}" min="0">
         </div>
         <div class="col-md-6">
             <label class="form-label">Medical Allowance</label>
             <input type="number" name="medical_allowance" class="form-control"
-                value="{{ old('medical_allowance', $salary?->medical_allowance ?? '') }}" step="0.01" min="0">
+                value="{{ old('medical_allowance', $salary?->medical_allowance ?? '') }}" min="0">
         </div>
 
         <div class="col-md-6">
             <label class="form-label">Other Allowance</label>
             <input type="number" name="other_allowance" class="form-control"
-                value="{{ old('other_allowance', $salary?->other_allowance ?? '') }}" step="0.01" min="0">
+                value="{{ old('other_allowance', $salary?->other_allowance ?? '') }}" min="0">
         </div>
         <div class="col-md-6">
             <label class="form-label">Overtime Rate (per hour)</label>
             <input type="number" name="overtime_rate_per_hour" class="form-control"
-                value="{{ old('overtime_rate_per_hour', $salary?->overtime_rate_per_hour ?? '') }}" step="0.01" min="0">
+                value="{{ old('overtime_rate_per_hour', $salary?->overtime_rate_per_hour ?? '') }}" min="0">
         </div>
     </div>
 
@@ -58,12 +58,12 @@
                 <div class="col-md-4">
                     <label class="form-label">Food Deduction</label>
                     <input type="number" name="food_deduction" class="form-control"
-                        value="{{ old('food_deduction', $salary?->food_deduction ?? '') }}" step="0.01" min="0">
+                        value="{{ old('food_deduction', $salary?->food_deduction ?? '') }}" min="0">
                 </div>
                 <div class="col-md-3">
                     <label class="form-label">Visa Total Charges</label>
                     <input type="number" name="visa_deduction" id="visa_total" class="form-control"
-                        value="{{ old('visa_deduction', $salary?->visa_deduction ?? 0) }}" step="0.01" min="0">
+                        value="{{ old('visa_deduction', $salary?->visa_deduction ?? 0) }}" min="0">
                 </div>
                 <div class="col-md-3">
                     <label class="form-label">Visa Installments (Months)</label>
@@ -86,7 +86,7 @@
                 <div class="col-md-4">
                     <label class="form-label">Insurance Deduction</label>
                     <input type="number" name="insurance_deduction" class="form-control"
-                        value="{{ old('insurance_deduction', $salary?->insurance_deduction ?? '') }}" step="0.01" min="0">
+                        value="{{ old('insurance_deduction', $salary?->insurance_deduction ?? '') }}" min="0">
                 </div>
             </div>
         </div>
@@ -98,7 +98,7 @@
             <input type="number" name="wps_first_transfer_amount"
                 class="form-control @error('wps_first_transfer_amount') is-invalid @enderror"
                 value="{{ old('wps_first_transfer_amount', $salary?->wps_first_transfer_amount ?? '') }}"
-                step="0.01" min="0" required>
+                min="0" required>
         </div>
         <div class="col-md-6">
             <label class="form-label fw-semibold">Effective From *</label>

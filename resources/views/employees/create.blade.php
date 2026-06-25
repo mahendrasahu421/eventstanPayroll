@@ -395,7 +395,7 @@
                                             class="text-danger">*</span></label>
                                     <div class="input-group">
                                         <span class="input-group-text bg-light">AED</span>
-                                        <input type="number" name="basic_salary" step="0.01"
+                                        <input type="number" name="basic_salary"
                                             class="form-control @error('basic_salary') is-invalid @enderror"
                                             value="{{ old('basic_salary', 0) }}" min="0" required>
                                     </div>
@@ -408,7 +408,7 @@
                                     <label class="form-label fw-semibold">Increment Value</label>
                                     <div class="input-group">
                                         <span class="input-group-text bg-light">AED</span>
-                                        <input type="number" name="increment_value" step="0.01" class="form-control"
+                                        <input type="number" name="increment_value" class="form-control"
                                             value="{{ old('increment_value', 0) }}" min="0">
                                     </div>
                                 </div>
@@ -417,7 +417,7 @@
                                     <label class="form-label fw-semibold">Overtime Rate (Hourly)</label>
                                     <div class="input-group">
                                         <span class="input-group-text bg-light currency-symbol-display">AED</span>
-                                        <input type="number" name="overtime_rate_per_hour" step="0.01"
+                                        <input type="number" name="overtime_rate_per_hour"
                                             class="form-control currency-input"
                                             value="{{ old('overtime_rate_per_hour', 0) }}" min="0">
                                     </div>
@@ -426,7 +426,7 @@
                                     <label class="form-label fw-semibold">WPS Salary / 1st Transfer</label>
                                     <div class="input-group">
                                         <span class="input-group-text bg-light">AED</span>
-                                        <input type="number" name="wps_first_transfer_amount" step="0.01"
+                                        <input type="number" name="wps_first_transfer_amount"
                                             class="form-control" value="{{ old('wps_first_transfer_amount', 0) }}"
                                             min="0">
                                     </div>
@@ -442,7 +442,7 @@
                                     <label class="form-label">Mess / Food</label>
                                     <div class="input-group">
                                         <span class="input-group-text bg-light">AED</span>
-                                        <input type="number" name="food_deduction" step="0.01" class="form-control"
+                                        <input type="number" name="food_deduction" class="form-control"
                                             value="{{ old('food_deduction', 0) }}" min="0">
                                     </div>
                                 </div>
@@ -451,7 +451,7 @@
                                     <label class="form-label">Visa Total Charges</label>
                                     <div class="input-group">
                                         <span class="input-group-text bg-light">AED</span>
-                                        <input type="number" name="visa_deduction" step="0.01" class="form-control"
+                                        <input type="number" name="visa_deduction" class="form-control"
                                             value="{{ old('visa_deduction', 0) }}" min="0">
                                     </div>
                                 </div>
@@ -471,7 +471,7 @@
                                     <label class="form-label">Insurance</label>
                                     <div class="input-group">
                                         <span class="input-group-text bg-light">AED</span>
-                                        <input type="number" name="insurance_deduction" step="0.01"
+                                        <input type="number" name="insurance_deduction"
                                             class="form-control" value="{{ old('insurance_deduction', 0) }}"
                                             min="0">
                                     </div>
@@ -481,7 +481,7 @@
                                     <label class="form-label">Advance Payment</label>
                                     <div class="input-group">
                                         <span class="input-group-text bg-light">AED</span>
-                                        <input type="number" name="advance_payment" step="0.01" class="form-control"
+                                        <input type="number" name="advance_payment" class="form-control"
                                             value="{{ old('advance_payment', 0) }}" min="0">
                                     </div>
                                 </div>
@@ -490,7 +490,7 @@
                                     <label class="form-label">Other Deductions</label>
                                     <div class="input-group">
                                         <span class="input-group-text bg-light">AED</span>
-                                        <input type="number" name="other_deduction" step="0.01" class="form-control"
+                                        <input type="number" name="other_deduction" class="form-control"
                                             value="{{ old('other_deduction', 0) }}" min="0">
                                     </div>
                                 </div>

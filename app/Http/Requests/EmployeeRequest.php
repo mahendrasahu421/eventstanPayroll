@@ -8,7 +8,11 @@ class EmployeeRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return auth()->user()->canManageEmployees();
+        $permission = $this->isMethod('post')
+            ? 'employees.create'
+            : 'employees.update';
+
+        return (bool) $this->user()?->can($permission);
     }
 
     public function rules(): array
